@@ -108,7 +108,10 @@
         <!-- User Dropdown -->
         <div v-if="user" class="relative" ref="dropdownRef">
           <button
+            ref="userMenuTriggerRef"
             @click="toggleDropdown"
+            aria-haspopup="menu"
+            :aria-expanded="dropdownOpen"
             class="flex items-center gap-2 rounded-lg p-1 pr-1.5 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 dark:hover:bg-dark-800"
             :aria-label="t('common.userMenu')"
           >
@@ -134,7 +137,7 @@
 
           <!-- Dropdown Menu -->
           <transition name="dropdown">
-            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 w-56">
+            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 w-56" data-align="end" role="menu">
               <!-- User Info -->
               <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
                 <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -254,7 +257,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
@@ -263,6 +266,7 @@ import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useDropdownDismiss } from '@/composables/useDropdownDismiss'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
@@ -386,49 +390,7 @@ watch(
   () => closeDropdown()
 )
 
-function handleClickOutside(event: MouseEvent) {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
-    closeDropdown()
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
+// Click outside or Escape closes the user menu (listeners only while it is open).
+const userMenuTriggerRef = ref<HTMLButtonElement | null>(null)
+useDropdownDismiss(dropdownOpen, { inside: [dropdownRef], returnFocus: userMenuTriggerRef })
 </script>
-
-<style scoped>
-.dropdown-enter-active {
-  transition:
-    opacity 0.16s ease-out,
-    transform 0.16s cubic-bezier(0.2, 0, 0, 1);
-}
-
-.dropdown-leave-active {
-  transition:
-    opacity 0.1s ease-in,
-    transform 0.1s ease-in;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: scale(0.96) translateY(-4px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dropdown-enter-active,
-  .dropdown-leave-active {
-    transition: opacity 0.1s linear;
-  }
-
-  .dropdown-enter-from,
-  .dropdown-leave-to {
-    transform: none;
-  }
-}
-</style>

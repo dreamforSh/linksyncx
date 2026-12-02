@@ -491,6 +491,75 @@
     }
   }
 
+  /* ============ 下拉 / 浮层过渡（Select、ProxySelector 及手写下拉共用） ============ */
+  /* 进场：从触发器一侧轻微缩放 + 位移；离场更短、只淡出。翻转到上方时由 data-placement 改变原点与方向。 */
+  .dropdown-enter-active {
+    transition:
+      opacity 140ms ease-out,
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dropdown-leave-active {
+    transition:
+      opacity 100ms ease-in,
+      transform 100ms ease-in;
+  }
+
+  .dropdown-enter-from,
+  .dropdown-leave-to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+    transform-origin: top center;
+  }
+
+  .dropdown-enter-from[data-placement='top'],
+  .dropdown-leave-to[data-placement='top'] {
+    transform: translateY(4px) scale(0.98);
+    transform-origin: bottom center;
+  }
+
+  /* 对齐到触发器左/右边缘的菜单，从对应角展开 */
+  .dropdown-enter-from[data-align='start'],
+  .dropdown-leave-to[data-align='start'] {
+    transform-origin: top left;
+  }
+
+  .dropdown-enter-from[data-align='end'],
+  .dropdown-leave-to[data-align='end'] {
+    transform-origin: top right;
+  }
+
+  /* 自行用 getBoundingClientRect 测量尺寸来定位的菜单：只位移不缩放，避免测到缩小后的尺寸 */
+  .dropdown-enter-from[data-motion='slide'],
+  .dropdown-leave-to[data-motion='slide'] {
+    transform: translateY(-4px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dropdown-enter-active,
+    .dropdown-leave-active {
+      transition: opacity 1ms linear;
+    }
+
+    .dropdown-enter-from,
+    .dropdown-leave-to,
+    .dropdown-enter-from[data-placement='top'],
+    .dropdown-leave-to[data-placement='top'] {
+      transform: none;
+    }
+  }
+
+  /* 提示气泡（HelpTooltip 等）：v-show 每次显示时重放淡入；隐藏保持即时。只动透明度，不影响尺寸测量与定位 */
+  .tooltip-pop {
+    animation: tooltip-pop-in 120ms ease-out;
+  }
+
+  @keyframes tooltip-pop-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* ============ Dialog ============ */
   .dialog-overlay {
     @apply fixed inset-0 z-50;
@@ -1005,6 +1074,26 @@
 
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* ============ 减少动态效果（兜底） ============ */
+/* 系统开启「减少动态效果」时，统一压缩装饰性动画与过渡（骨架屏闪烁、通知脉冲、滑入滑出等）。
+   保留承载信息的动画：加载旋转（animate-spin / role=status）与 Toast 剩余时间条。
+   弹窗、下拉、侧栏指示条等已有专门处理的地方结果一致；这里主要兜住没有单独处理的动画。 */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *:not(.animate-spin):not([role='status']):not(.toast-progress),
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
   }
 }
 

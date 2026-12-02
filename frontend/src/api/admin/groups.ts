@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { createCachedRequest, SHARED_LIST_TTL_MS } from '../requestCache'
 import type {
   AdminGroup,
   GroupKind,
@@ -62,23 +63,31 @@ export async function list(
  * @param platform - Optional platform filter
  * @returns List of all active groups
  */
-export async function getAll(platform?: GroupPlatform): Promise<AdminGroup[]> {
-  const { data } = await apiClient.get<AdminGroup[]>('/admin/groups/all', {
-    params: platform ? { platform } : undefined
-  })
-  return data
-}
+// Fetched by almost every admin page and several dialogs: shared, de-duplicated, 30s TTL,
+// cleared by any admin write (requestCache.ts).
+export const getAll = createCachedRequest(
+  async (platform?: GroupPlatform): Promise<AdminGroup[]> => {
+    const { data } = await apiClient.get<AdminGroup[]>('/admin/groups/all', {
+      params: platform ? { platform } : undefined
+    })
+    return data
+  },
+  { ttlMs: SHARED_LIST_TTL_MS, invalidateOn: ['/admin/'], key: (platform?: GroupPlatform) => platform ?? '' }
+)
 
 /**
  * Get ALL groups including disabled ones — used by the API Key group filter so
  * that admins can filter users whose keys are still bound to a now-disabled group.
  */
-export async function getAllIncludingInactive(): Promise<AdminGroup[]> {
-  const { data } = await apiClient.get<AdminGroup[]>('/admin/groups/all', {
-    params: { include_inactive: true }
-  })
-  return data
-}
+export const getAllIncludingInactive = createCachedRequest(
+  async (): Promise<AdminGroup[]> => {
+    const { data } = await apiClient.get<AdminGroup[]>('/admin/groups/all', {
+      params: { include_inactive: true }
+    })
+    return data
+  },
+  { ttlMs: SHARED_LIST_TTL_MS, invalidateOn: ['/admin/'] }
+)
 
 /**
  * Get active groups by platform

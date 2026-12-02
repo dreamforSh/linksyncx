@@ -89,7 +89,9 @@ function mountSelector(
     },
     global: {
       stubs: {
-        ModelIcon: true
+        ModelIcon: true,
+        // The option list is teleported to <body>; render it in place so the wrapper can find it.
+        Teleport: true
       }
     }
   })

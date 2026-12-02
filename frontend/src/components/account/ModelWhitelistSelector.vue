@@ -3,8 +3,20 @@
     <!-- Multi-select Dropdown -->
     <div class="relative mb-3">
       <div
+        ref="triggerRef"
+        tabindex="0"
+        aria-haspopup="listbox"
+        :aria-expanded="showDropdown"
+        :aria-controls="showDropdown ? listboxId : undefined"
+        :aria-label="t('admin.accounts.searchModels')"
         @click="toggleDropdown"
-        class="cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-dark-500 dark:bg-dark-700"
+        @keydown="onTriggerKeydown"
+        :class="[
+          'cursor-pointer rounded-lg border bg-white px-3 py-2 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 dark:bg-dark-700',
+          showDropdown
+            ? 'border-primary-500 ring-2 ring-primary-500/20'
+            : 'border-gray-300 hover:border-gray-400 dark:border-dark-500 dark:hover:border-dark-400'
+        ]"
       >
         <div class="grid grid-cols-2 gap-1.5">
           <span
@@ -27,69 +39,100 @@
         </div>
         <div class="mt-2 flex items-center justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
           <span class="text-xs text-gray-400">{{ t('admin.accounts.modelCount', { count: modelValue.length }) }}</span>
-          <svg class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </div>
-      <!-- Dropdown List -->
-      <div
-        v-if="showDropdown"
-        class="absolute left-0 right-0 top-full z-50 mt-1 rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-700"
-      >
-        <div class="sticky top-0 border-b border-gray-200 bg-white p-2 dark:border-dark-600 dark:bg-dark-700">
-          <input
-            v-model="searchQuery"
-            type="text"
-            class="input w-full text-sm"
-            :placeholder="t('admin.accounts.searchModels')"
-            @click.stop
+          <Icon
+            name="chevronDown"
+            size="md"
+            :class="['whitelist-chevron text-gray-400', showDropdown && 'rotate-180']"
           />
         </div>
-        <div class="max-h-52 overflow-auto">
-          <div
-            v-for="model in filteredModels"
-            :key="model.value"
-            data-testid="model-option"
-            class="group flex items-center hover:bg-gray-100 dark:hover:bg-dark-600"
-          >
-            <button
-              type="button"
-              data-testid="select-model"
-              class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm"
-              @click="toggleModel(model.value)"
-            >
-              <span
-                :class="[
-                  'flex h-4 w-4 shrink-0 items-center justify-center rounded border',
-                  modelValue.includes(model.value)
-                    ? 'border-primary-500 bg-primary-500 text-white'
-                    : 'border-gray-300 dark:border-dark-500'
-                ]"
-              >
-                <svg v-if="modelValue.includes(model.value)" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
-                </svg>
-              </span>
-              <ModelIcon :model="model.value" size="18px" />
-              <span :title="model.label" class="truncate text-gray-900 dark:text-white">{{ model.value }}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="copy-model-id"
-              class="mr-2 rounded p-1.5 text-gray-400 opacity-70 transition-colors hover:bg-gray-200 hover:text-primary-600 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 group-hover:opacity-100 dark:text-gray-500 dark:hover:bg-dark-500 dark:hover:text-primary-400"
-              :title="`${t('common.copy')} ${model.value}`"
-              :aria-label="`${t('common.copy')} ${model.value}`"
-              @click="copyModelId(model.value)"
-            >
-              <Icon name="copy" size="sm" />
-            </button>
-          </div>
-          <div v-if="filteredModels.length === 0" class="px-3 py-4 text-center text-sm text-gray-500">
-            {{ t('admin.accounts.noMatchingModels') }}
-          </div>
-        </div>
       </div>
+      <!-- Dropdown List: teleported so a dialog body cannot clip it; flips above near the bottom -->
+      <Teleport to="body">
+        <Transition name="dropdown">
+          <div
+            v-if="showDropdown"
+            ref="panelRef"
+            :data-placement="placementSide"
+            :style="panelStyle"
+            data-testid="model-whitelist-panel"
+            class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg shadow-black/10 dark:border-dark-600 dark:bg-dark-700 dark:shadow-black/30"
+          >
+            <div class="flex-shrink-0 border-b border-gray-200 bg-white p-2 dark:border-dark-600 dark:bg-dark-700">
+              <input
+                ref="searchInputRef"
+                v-model="searchQuery"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="true"
+                :aria-controls="listboxId"
+                :aria-activedescendant="activeOptionId"
+                class="input w-full text-sm"
+                :placeholder="t('admin.accounts.searchModels')"
+                @click.stop
+                @keydown="onSearchKeydown"
+              />
+            </div>
+            <div
+              :id="listboxId"
+              ref="listRef"
+              role="listbox"
+              aria-multiselectable="true"
+              class="max-h-52 min-h-0 flex-1 overflow-auto overscroll-contain"
+            >
+              <div
+                v-for="(model, index) in filteredModels"
+                :id="optionId(index)"
+                :key="model.value"
+                data-testid="model-option"
+                role="option"
+                :aria-selected="modelValue.includes(model.value)"
+                :class="[
+                  'group flex items-center transition-colors duration-100',
+                  activeIndex === index ? 'bg-gray-100 dark:bg-dark-600' : 'hover:bg-gray-100 dark:hover:bg-dark-600'
+                ]"
+                @mousemove="activeIndex = index"
+              >
+                <button
+                  type="button"
+                  data-testid="select-model"
+                  tabindex="-1"
+                  class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm"
+                  @click="toggleModel(model.value)"
+                >
+                  <span
+                    :class="[
+                      'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors duration-100',
+                      modelValue.includes(model.value)
+                        ? 'border-primary-500 bg-primary-500 text-white'
+                        : 'border-gray-300 dark:border-dark-500'
+                    ]"
+                  >
+                    <svg v-if="modelValue.includes(model.value)" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </span>
+                  <ModelIcon :model="model.value" size="18px" />
+                  <span :title="model.label" class="truncate text-gray-900 dark:text-white">{{ model.value }}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="copy-model-id"
+                  class="mr-2 rounded p-1.5 text-gray-400 opacity-70 transition-colors hover:bg-gray-200 hover:text-primary-600 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 group-hover:opacity-100 dark:text-gray-500 dark:hover:bg-dark-500 dark:hover:text-primary-400"
+                  :title="`${t('common.copy')} ${model.value}`"
+                  :aria-label="`${t('common.copy')} ${model.value}`"
+                  @click="copyModelId(model.value)"
+                >
+                  <Icon name="copy" size="sm" />
+                </button>
+              </div>
+              <div v-if="filteredModels.length === 0" class="px-3 py-4 text-center text-sm text-gray-500">
+                {{ t('admin.accounts.noMatchingModels') }}
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
     </div>
 
     <!-- Quick Actions -->
@@ -146,12 +189,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { accountsAPI } from '@/api/admin/accounts'
 import type { SyncUpstreamPreviewParams } from '@/api/admin/accounts'
 import { useClipboard } from '@/composables/useClipboard'
+import { useDropdownDismiss } from '@/composables/useDropdownDismiss'
+import { useDropdownPlacement } from '@/composables/useDropdownPlacement'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -286,9 +331,93 @@ const filteredModels = computed(() => {
   )
 })
 
+// ==================== Dropdown ====================
+
+const triggerRef = ref<HTMLElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const listRef = ref<HTMLElement | null>(null)
+const activeIndex = ref(-1)
+const listboxId = `model-whitelist-${Math.random().toString(36).slice(2, 9)}`
+const optionId = (index: number) => `${listboxId}-opt-${index}`
+const activeOptionId = computed(() =>
+  activeIndex.value >= 0 && activeIndex.value < filteredModels.value.length ? optionId(activeIndex.value) : undefined
+)
+
+const { style: panelStyle, side: placementSide } = useDropdownPlacement({
+  open: showDropdown,
+  trigger: triggerRef,
+  panel: panelRef,
+  minWidth: 280,
+  onTriggerHidden: () => {
+    showDropdown.value = false
+  }
+})
+
+// Click outside / Escape close only the list, never the account dialog around it.
+useDropdownDismiss(showDropdown, { inside: [triggerRef, panelRef], returnFocus: triggerRef })
+
+watch(showDropdown, (open) => {
+  if (!open) {
+    searchQuery.value = ''
+    activeIndex.value = -1
+    return
+  }
+  nextTick(() => searchInputRef.value?.focus({ preventScroll: true }))
+})
+
+// Typing highlights the first match.
+watch(searchQuery, () => {
+  activeIndex.value = searchQuery.value.trim() && filteredModels.value.length > 0 ? 0 : -1
+})
+
 const toggleDropdown = () => {
   showDropdown.value = !showDropdown.value
-  if (!showDropdown.value) searchQuery.value = ''
+}
+
+const scrollActiveIntoView = () => {
+  nextTick(() => {
+    const list = listRef.value
+    const el = activeIndex.value >= 0 ? (list?.children[activeIndex.value] as HTMLElement | undefined) : undefined
+    if (!list || !el) return
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight
+    }
+  })
+}
+
+const onTriggerKeydown = (event: KeyboardEvent) => {
+  // Keys pressed on the chips' remove buttons belong to them.
+  if (event.target !== triggerRef.value) return
+  if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+    event.preventDefault()
+    showDropdown.value = true
+  }
+}
+
+const onSearchKeydown = (event: KeyboardEvent) => {
+  if (event.isComposing) return
+  const count = filteredModels.value.length
+  switch (event.key) {
+    case 'ArrowDown':
+    case 'ArrowUp':
+      event.preventDefault()
+      if (count === 0) return
+      activeIndex.value = event.key === 'ArrowDown'
+        ? (activeIndex.value + 1) % count
+        : (activeIndex.value - 1 + count) % count
+      scrollActiveIntoView()
+      break
+    case 'Enter':
+      event.preventDefault()
+      // Multi-select: Enter toggles the highlighted model and keeps the list open.
+      if (activeIndex.value >= 0 && activeIndex.value < count) toggleModel(filteredModels.value[activeIndex.value].value)
+      break
+    case 'Tab':
+      showDropdown.value = false
+      break
+  }
 }
 
 const removeModel = (model: string) => {
@@ -439,3 +568,15 @@ const clearAll = () => {
 }
 
 </script>
+
+<style scoped>
+.whitelist-chevron {
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whitelist-chevron {
+    transition: none;
+  }
+}
+</style>

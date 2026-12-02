@@ -282,6 +282,7 @@ describe('proxySelectorModel — dropdown placement', () => {
       top: 246,
       left: 300,
       width: 800,
+      maxWidth: 800,
       maxHeight: 646
     })
   })
@@ -292,6 +293,7 @@ describe('proxySelectorModel — dropdown placement', () => {
       bottom: 204,
       left: 300,
       width: 800,
+      maxWidth: 800,
       maxHeight: 688
     })
   })

@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { createCachedRequest, SHARED_LIST_TTL_MS } from '../requestCache'
 import type {
   Proxy,
   ProxyAccountSummary,
@@ -62,23 +63,31 @@ export async function list(
  * Always excludes Clash-managed proxies; exits come from the Clash API.
  * @returns List of all active proxies
  */
-export async function getAll(): Promise<Proxy[]> {
-  const { data } = await apiClient.get<Proxy[]>('/admin/proxies/all')
-  assertProxyArray(data)
-  return data
-}
+// Shared by the account editors, Clash and risk-control pages: de-duplicated, 30s TTL, cleared by
+// any admin write (account counts change with account edits too).
+export const getAll = createCachedRequest(
+  async (): Promise<Proxy[]> => {
+    const { data } = await apiClient.get<Proxy[]>('/admin/proxies/all')
+    assertProxyArray(data)
+    return data
+  },
+  { ttlMs: SHARED_LIST_TTL_MS, invalidateOn: ['/admin/'] }
+)
 
 /**
  * Get all active proxies with account count (sorted by creation time desc)
  * @returns List of all active proxies with account count
  */
-export async function getAllWithCount(): Promise<Proxy[]> {
-  const { data } = await apiClient.get<Proxy[]>('/admin/proxies/all', {
-    params: { with_count: 'true' }
-  })
-  assertProxyArray(data)
-  return data
-}
+export const getAllWithCount = createCachedRequest(
+  async (): Promise<Proxy[]> => {
+    const { data } = await apiClient.get<Proxy[]>('/admin/proxies/all', {
+      params: { with_count: 'true' }
+    })
+    assertProxyArray(data)
+    return data
+  },
+  { ttlMs: SHARED_LIST_TTL_MS, invalidateOn: ['/admin/'] }
+)
 
 /**
  * Get proxy by ID

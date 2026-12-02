@@ -879,6 +879,21 @@
   </div>
 </template>
 
+<script lang="ts">
+import type { AccountUsageInfo as CachedAccountUsageInfo } from '@/types'
+
+// Module-level cache shared across all AccountUsageCell instances. It must live in this plain
+// <script> block: declared inside <script setup> it was re-created per cell, so a row that the
+// virtualized table unmounted and re-mounted (or a return visit to the page) fetched again.
+const _usageCache = new Map<number, { data: CachedAccountUsageInfo; ts: number; refreshKey: string }>()
+const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
+
+/** Drops every cached usage snapshot (tests, or callers that know all of them are stale). */
+export function clearAccountUsageCache(): void {
+  _usageCache.clear()
+}
+</script>
+
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -905,10 +920,6 @@ import {
   isMultiProtocolApiKeyPlatform
 } from './credentialsBuilder'
 import OpenCodeGoUsageCell from './OpenCodeGoUsageCell.vue'
-
-// Module-level cache shared across all AccountUsageCell instances
-const _usageCache = new Map<number, { data: AccountUsageInfo; ts: number; refreshKey: string }>()
-const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
 
 const props = withDefaults(
   defineProps<{

@@ -323,42 +323,6 @@ export function buildClashExitRows(input: ClashExitRowsInput): { rows: ProxySele
 
 // ==================== Placement ====================
 
-export interface DropdownPlacementInput {
-  trigger: { top: number; bottom: number; left: number; width: number }
-  viewport: { width: number; height: number }
-  /** Height the panel needs, measured before any clamping. */
-  panelHeight: number
-  minWidth?: number
-}
-
-export interface DropdownPlacement {
-  placement: 'top' | 'bottom'
-  /** Distance from the viewport top (bottom placement). */
-  top?: number
-  /** Distance from the viewport bottom (top placement). */
-  bottom?: number
-  left: number
-  width: number
-  /** Room on the chosen side; the option list scrolls within it. */
-  maxHeight: number
-}
-
-const DROPDOWN_GAP = 4
-const VIEWPORT_MARGIN = 8
-const MIN_PANEL_HEIGHT = 160
-
-/**
- * Places the panel teleported to <body> under the trigger and flips it above when it does not
- * fit below and there is more room above (Select.vue's rule), clamping it to the room it gets.
- */
-export function computeDropdownPlacement({ trigger, viewport, panelHeight, minWidth = 200 }: DropdownPlacementInput): DropdownPlacement {
-  const spaceBelow = viewport.height - trigger.bottom - DROPDOWN_GAP - VIEWPORT_MARGIN
-  const spaceAbove = trigger.top - DROPDOWN_GAP - VIEWPORT_MARGIN
-  const placement = panelHeight > spaceBelow && spaceAbove > spaceBelow ? 'top' : 'bottom'
-  const maxHeight = Math.max(MIN_PANEL_HEIGHT, Math.floor(placement === 'top' ? spaceAbove : spaceBelow))
-  const width = Math.min(Math.max(trigger.width, minWidth), Math.max(0, viewport.width - VIEWPORT_MARGIN * 2))
-  const left = Math.max(VIEWPORT_MARGIN, Math.min(trigger.left, viewport.width - VIEWPORT_MARGIN - width))
-  return placement === 'top'
-    ? { placement, bottom: viewport.height - trigger.top + DROPDOWN_GAP, left, width, maxHeight }
-    : { placement, top: trigger.bottom + DROPDOWN_GAP, left, width, maxHeight }
-}
+// Shared with Select.vue and the hand-written dropdowns; kept re-exported for existing imports.
+export { computeDropdownPlacement } from '@/utils/dropdownPlacement'
+export type { DropdownPlacement, DropdownPlacementInput } from '@/utils/dropdownPlacement'

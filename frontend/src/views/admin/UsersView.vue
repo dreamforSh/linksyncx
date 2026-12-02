@@ -146,50 +146,52 @@
                 class="rounded-full bg-primary-100 px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-primary-800 dark:bg-primary-500/20 dark:text-primary-200"
               >{{ optionalFilterCount }}</span>
             </button>
-            <div v-if="showFilterDropdown" class="dropdown-panel left-0 w-56">
-              <p class="dropdown-panel-title">{{ t('admin.users.filterSettings') }}</p>
-              <button
-                v-for="filter in builtInFilters"
-                :key="filter.key"
-                type="button"
-                class="dropdown-option"
-                :aria-pressed="visibleFilters.has(filter.key)"
-                @click="toggleBuiltInFilter(filter.key)"
-              >
-                <span>{{ filter.name }}</span>
-                <Icon
-                  v-if="visibleFilters.has(filter.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-400"
-                  :stroke-width="2"
-                />
-              </button>
-              <!-- Divider if custom attributes exist -->
-              <div
-                v-if="filterableAttributes.length > 0"
-                class="my-1 h-px bg-gray-100 dark:bg-dark-700"
-                role="separator"
-              ></div>
-              <!-- Custom attribute filters -->
-              <button
-                v-for="attr in filterableAttributes"
-                :key="attr.id"
-                type="button"
-                class="dropdown-option"
-                :aria-pressed="visibleFilters.has(`attr_${attr.id}`)"
-                @click="toggleAttributeFilter(attr)"
-              >
-                <span>{{ attr.name }}</span>
-                <Icon
-                  v-if="visibleFilters.has(`attr_${attr.id}`)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-400"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
+            <Transition name="dropdown">
+              <div v-if="showFilterDropdown" data-align="start" class="dropdown-panel left-0 w-56">
+                <p class="dropdown-panel-title">{{ t('admin.users.filterSettings') }}</p>
+                <button
+                  v-for="filter in builtInFilters"
+                  :key="filter.key"
+                  type="button"
+                  class="dropdown-option"
+                  :aria-pressed="visibleFilters.has(filter.key)"
+                  @click="toggleBuiltInFilter(filter.key)"
+                >
+                  <span>{{ filter.name }}</span>
+                  <Icon
+                    v-if="visibleFilters.has(filter.key)"
+                    name="check"
+                    size="sm"
+                    class="text-primary-600 dark:text-primary-400"
+                    :stroke-width="2"
+                  />
+                </button>
+                <!-- Divider if custom attributes exist -->
+                <div
+                  v-if="filterableAttributes.length > 0"
+                  class="my-1 h-px bg-gray-100 dark:bg-dark-700"
+                  role="separator"
+                ></div>
+                <!-- Custom attribute filters -->
+                <button
+                  v-for="attr in filterableAttributes"
+                  :key="attr.id"
+                  type="button"
+                  class="dropdown-option"
+                  :aria-pressed="visibleFilters.has(`attr_${attr.id}`)"
+                  @click="toggleAttributeFilter(attr)"
+                >
+                  <span>{{ attr.name }}</span>
+                  <Icon
+                    v-if="visibleFilters.has(`attr_${attr.id}`)"
+                    name="check"
+                    size="sm"
+                    class="text-primary-600 dark:text-primary-400"
+                    :stroke-width="2"
+                  />
+                </button>
+              </div>
+            </Transition>
           </div>
 
           <button
@@ -229,31 +231,34 @@
                 <span class="hidden xl:inline">{{ t('admin.users.columnSettings') }}</span>
               </button>
               <!-- Dropdown menu -->
-              <div
-                v-if="showColumnDropdown"
-                class="dropdown-panel right-0 max-h-80 w-52 overflow-y-auto"
-              >
-                <p class="dropdown-panel-title">{{ t('admin.users.columnSettings') }}</p>
-                <button
-                  v-for="col in toggleableColumns"
-                  :key="col.key"
-                  type="button"
-                  :disabled="isForcedVisibleColumn(col.key)"
-                  @click="toggleColumn(col.key)"
-                  class="dropdown-option disabled:cursor-not-allowed disabled:text-gray-400 dark:disabled:text-dark-500"
-                  :aria-pressed="isColumnVisible(col.key)"
-                  :title="isForcedVisibleColumn(col.key) ? t('admin.users.columnAlwaysVisible') : ''"
+              <Transition name="dropdown">
+                <div
+                  v-if="showColumnDropdown"
+                  data-align="end"
+                  class="dropdown-panel right-0 max-h-80 w-52 overflow-y-auto"
                 >
-                  <span>{{ col.label }}</span>
-                  <Icon
-                    v-if="isColumnVisible(col.key)"
-                    name="check"
-                    size="sm"
-                    :class="isForcedVisibleColumn(col.key) ? 'text-gray-400 dark:text-dark-500' : 'text-primary-600 dark:text-primary-400'"
-                    :stroke-width="2"
-                  />
-                </button>
-              </div>
+                  <p class="dropdown-panel-title">{{ t('admin.users.columnSettings') }}</p>
+                  <button
+                    v-for="col in toggleableColumns"
+                    :key="col.key"
+                    type="button"
+                    :disabled="isForcedVisibleColumn(col.key)"
+                    @click="toggleColumn(col.key)"
+                    class="dropdown-option disabled:cursor-not-allowed disabled:text-gray-400 dark:disabled:text-dark-500"
+                    :aria-pressed="isColumnVisible(col.key)"
+                    :title="isForcedVisibleColumn(col.key) ? t('admin.users.columnAlwaysVisible') : ''"
+                  >
+                    <span>{{ col.label }}</span>
+                    <Icon
+                      v-if="isColumnVisible(col.key)"
+                      name="check"
+                      size="sm"
+                      :class="isForcedVisibleColumn(col.key) ? 'text-gray-400 dark:text-dark-500' : 'text-primary-600 dark:text-primary-400'"
+                      :stroke-width="2"
+                    />
+                  </button>
+                </div>
+              </Transition>
             </div>
             <!-- Attributes Config Button -->
             <button

@@ -1,17 +1,18 @@
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed right-4 top-4 z-[9999] space-y-3"
+      class="pointer-events-none fixed right-4 top-4 z-[9999]"
       aria-live="polite"
       aria-atomic="true"
     >
       <TransitionGroup
-        enter-active-class="transition ease-out duration-300"
-        enter-from-class="opacity-0 translate-x-full"
-        enter-to-class="opacity-100 translate-x-0"
-        leave-active-class="transition ease-in duration-200"
-        leave-from-class="opacity-100 translate-x-0"
-        leave-to-class="opacity-0 translate-x-full"
+        tag="div"
+        class="relative space-y-3"
+        enter-active-class="toast-enter-active"
+        enter-from-class="toast-enter-from"
+        leave-active-class="toast-leave-active"
+        leave-to-class="toast-leave-to"
+        move-class="toast-move"
       >
         <div
           v-for="toast in toasts"
@@ -135,8 +136,40 @@ const removeToast = (id: string) => {
 </script>
 
 <style scoped>
+/* Slide in from the right; the rest of the stack glides into place (move) when one leaves. */
+.toast-enter-active {
+  transition:
+    opacity 220ms ease-out,
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-leave-active {
+  transition:
+    opacity 160ms ease-in,
+    transform 160ms ease-in;
+  /* Out of the flow while leaving so the toasts below can move up instead of jumping. */
+  position: absolute;
+  right: 0;
+}
+
+.toast-enter-from {
+  opacity: 0;
+  transform: translateX(calc(100% + 1rem));
+}
+
+.toast-leave-to {
+  opacity: 0;
+  transform: translateX(24px) scale(0.98);
+}
+
+.toast-move {
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* scaleX runs on the compositor; animating width re-laid out the toast on every frame. */
 .toast-progress {
   width: 100%;
+  transform-origin: left center;
   animation-name: toast-progress-shrink;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
@@ -144,10 +177,23 @@ const removeToast = (id: string) => {
 
 @keyframes toast-progress-shrink {
   from {
-    width: 100%;
+    transform: scaleX(1);
   }
   to {
-    width: 0%;
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-active,
+  .toast-leave-active,
+  .toast-move {
+    transition: opacity 1ms linear;
+  }
+
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
   }
 }
 </style>

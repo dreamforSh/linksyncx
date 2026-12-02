@@ -150,29 +150,32 @@
               <Icon name="viewColumns" size="sm" />
               <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
             </button>
-            <div
-              v-if="showColumnDropdown"
-              class="dropdown-panel right-0 max-h-80 w-52 overflow-y-auto"
-            >
-              <button
-                v-for="col in currentToggleableColumns"
-                :key="col.key"
-                type="button"
-                :data-testid="`usage-column-toggle-${col.key}`"
-                :aria-pressed="isCurrentColumnVisible(col.key)"
-                @click="toggleCurrentColumn(col.key)"
-                class="dropdown-option"
+            <Transition name="dropdown">
+              <div
+                v-if="showColumnDropdown"
+                data-align="end"
+                class="dropdown-panel right-0 max-h-80 w-52 overflow-y-auto"
               >
-                <span>{{ col.label }}</span>
-                <Icon
-                  v-if="isCurrentColumnVisible(col.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-600 dark:text-primary-400"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
+                <button
+                  v-for="col in currentToggleableColumns"
+                  :key="col.key"
+                  type="button"
+                  :data-testid="`usage-column-toggle-${col.key}`"
+                  :aria-pressed="isCurrentColumnVisible(col.key)"
+                  @click="toggleCurrentColumn(col.key)"
+                  class="dropdown-option"
+                >
+                  <span>{{ col.label }}</span>
+                  <Icon
+                    v-if="isCurrentColumnVisible(col.key)"
+                    name="check"
+                    size="sm"
+                    class="text-primary-600 dark:text-primary-400"
+                    :stroke-width="2"
+                  />
+                </button>
+              </div>
+            </Transition>
           </div>
         </div>
 

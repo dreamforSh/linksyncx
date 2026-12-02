@@ -210,12 +210,25 @@ const statusClass = computed(() => {
 })
 const hasEffectiveRate = computed(() => effectiveRate.value !== '-')
 const primaryValue = computed(() => hasEffectiveRate.value ? effectiveRate.value : statusLabel.value || '-')
-const formatDate = (value?: string) => value
-  ? new Date(value).toLocaleString(undefined, {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  : '-'
+const formatDate = (value?: string) => {
+  if (!value) return '-'
+  const date = new Date(value)
+  // Same output as before for malformed timestamps (Intl#format throws where toLocaleString did not).
+  return Number.isNaN(date.getTime()) ? date.toLocaleString() : snapshotTimeFormat().format(date)
+}
+</script>
+
+<script lang="ts">
+// One per account row: Date#toLocaleString(locale, options) would build a new Intl.DateTimeFormat
+// on every call and every re-render of the accounts table.
+let snapshotTimeFormatter: Intl.DateTimeFormat | null = null
+function snapshotTimeFormat(): Intl.DateTimeFormat {
+  snapshotTimeFormatter ??= new Intl.DateTimeFormat(undefined, {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+  return snapshotTimeFormatter
+}
 </script>

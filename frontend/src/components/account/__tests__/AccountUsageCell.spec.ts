@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import AccountUsageCell from '../AccountUsageCell.vue'
+import AccountUsageCell, { clearAccountUsageCache } from '../AccountUsageCell.vue'
 import type { Account, AccountUsageInfo } from '@/types'
 
 const { getUsage } = vi.hoisted(() => ({
@@ -181,6 +181,21 @@ describe('AccountUsageCell', () => {
     wrapper.unmount()
   })
 
+  it('shares the usage cache across cells, so a re-mounted row does not fetch again', async () => {
+    const account = makeAccount({ id: 98230, platform: 'gemini', type: 'oauth', extra: {} })
+    getUsage.mockResolvedValue({ gemini_shared_daily: { utilization: 37 } })
+    const first = mount(AccountUsageCell, { props: { account } })
+    await flushPromises()
+    expect(getUsage).toHaveBeenCalledTimes(1)
+    first.unmount()
+    // The virtualized accounts table unmounts rows scrolled out of view and mounts them again.
+    const again = mount(AccountUsageCell, { props: { account } })
+    await flushPromises()
+    expect(getUsage).toHaveBeenCalledTimes(1)
+    expect(again.text()).toContain('37')
+    again.unmount()
+  })
+
   it('refetches Gemini usage when the account quota tier changes', async () => {
     const account = makeAccount({ id: 98210, platform: 'gemini', type: 'oauth', credentials: { oauth_type: 'google_one', tier_id: 'google_ai_pro' } })
     getUsage.mockResolvedValue({ gemini_shared_daily: { utilization: 31 } })
@@ -278,6 +293,8 @@ describe('AccountUsageCell', () => {
   })
 
   beforeEach(() => {
+    // The usage cache is shared by all cells (module scope); start every test cold.
+    clearAccountUsageCache()
     getUsage.mockReset()
     Object.defineProperty(window, 'matchMedia', {
       writable: true,

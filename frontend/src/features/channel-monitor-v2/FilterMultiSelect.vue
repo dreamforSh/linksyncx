@@ -16,6 +16,8 @@
       aria-haspopup="listbox"
       :aria-label="label"
       @click="toggleOpen"
+      @keydown.down.prevent="openAndFocus(0)"
+      @keydown.up.prevent="openAndFocus(-1)"
     >
       <span
         class="select-value min-w-0 truncate"
@@ -29,17 +31,18 @@
     </button>
 
     <Teleport to="body">
-      <Transition name="select-dropdown">
+      <Transition name="dropdown">
         <div
           v-if="isOpen"
           ref="dropdownRef"
-          class="select-dropdown-portal dropdown filter-dropdown"
-          :class="[instanceId]"
+          class="select-dropdown-portal filter-dropdown"
+          :data-placement="placementSide"
           :style="dropdownStyle"
           role="listbox"
           aria-multiselectable="true"
           @click.stop
           @mousedown.stop
+          @keydown="onListKeydown"
         >
           <button
             type="button"
@@ -79,10 +82,11 @@
 </template>
 
 <script setup lang="ts">
-import type { CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useDropdownDismiss } from '@/composables/useDropdownDismiss'
+import { useDropdownPlacement } from '@/composables/useDropdownPlacement'
 import { monitorIntlLocale } from '@/features/channel-monitor-v2/monitorFormat'
 
 interface FilterOption {
@@ -110,7 +114,6 @@ const containerRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
 const isOpen = ref(false)
-const instanceId = `filter-select-${Math.random().toString(36).slice(2, 9)}`
 
 const selectionLabel = computed(() => {
   if (props.modelValue.length === 0) return props.allLabel
@@ -120,25 +123,20 @@ const selectionLabel = computed(() => {
   return t('channelMonitorV2.filters.selectedCount', { count: props.modelValue.length })
 })
 
-const dropdownStyle = computed<CSSProperties>(() => {
-  const trigger = triggerRef.value
-  if (!trigger) return {}
-  const rect = trigger.getBoundingClientRect()
-  const padding = 8
-  const viewportRight = Math.max(padding, window.innerWidth - padding)
-  const left = Math.min(Math.max(padding, rect.left), viewportRight)
-  const availableWidth = Math.max(0, viewportRight - left)
-  const preferredMinWidth = Math.max(200, rect.width)
-  const minWidth = Math.min(preferredMinWidth, availableWidth)
-  return {
-    position: 'fixed' as const,
-    left: `${left}px`,
-    top: `${rect.bottom + 4}px`,
-    minWidth: `${minWidth}px`,
-    maxWidth: `${availableWidth}px`,
-    zIndex: '100000020',
-  }
+// Shared placement: flips above near the viewport bottom and follows the trigger on scroll.
+const { style: dropdownStyle, side: placementSide } = useDropdownPlacement({
+  open: isOpen,
+  trigger: triggerRef,
+  panel: dropdownRef,
+  minWidth: 200,
+  widthMode: 'min',
+  // Same cap as the .filter-dropdown class (min(50vh, 360px)), which an inline max-height would override.
+  maxHeightCap: () => Math.min(window.innerHeight * 0.5, 360),
+  onTriggerHidden: () => close(),
 })
+
+// Click outside / Escape close only this menu (capture phase, see useDropdownDismiss).
+useDropdownDismiss(isOpen, { inside: [containerRef, dropdownRef], returnFocus: triggerRef })
 
 function clear() {
   emit('update:modelValue', [])
@@ -154,80 +152,50 @@ function toggle(value: string) {
 }
 
 function toggleOpen() {
-  isOpen.value ? close() : open()
-}
-
-function open() {
-  isOpen.value = true
-  void nextTick(() => positionDropdown())
+  if (isOpen.value) close()
+  else isOpen.value = true
 }
 
 function close() {
   isOpen.value = false
 }
 
-function positionDropdown() {
-  const trigger = triggerRef.value
-  const dropdown = dropdownRef.value
-  if (!trigger || !dropdown) return
-  const rect = trigger.getBoundingClientRect()
-  const padding = 8
-  const viewportRight = Math.max(padding, window.innerWidth - padding)
-  const left = Math.min(Math.max(padding, rect.left), viewportRight)
-  const availableWidth = Math.max(0, viewportRight - left)
-  const preferredMinWidth = Math.max(200, rect.width)
-  const minWidth = Math.min(preferredMinWidth, availableWidth)
-  dropdown.style.left = `${left}px`
-  dropdown.style.top = `${rect.bottom + 4}px`
-  dropdown.style.minWidth = `${minWidth}px`
-  dropdown.style.maxWidth = `${availableWidth}px`
+const optionButtons = () => [...(dropdownRef.value?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+
+/** Opens the menu and focuses its first (0) or last (-1) entry, like a native listbox. */
+function openAndFocus(index: 0 | -1) {
+  isOpen.value = true
+  void nextTick(() => optionButtons().at(index)?.focus())
 }
 
+function onListKeydown(event: KeyboardEvent) {
+  const buttons = optionButtons()
+  if (buttons.length === 0) return
+  const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  let next = -1
+  if (event.key === 'ArrowDown') next = current < 0 ? 0 : Math.min(buttons.length - 1, current + 1)
+  else if (event.key === 'ArrowUp') next = current < 0 ? buttons.length - 1 : Math.max(0, current - 1)
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = buttons.length - 1
+  else if (event.key === 'Tab') close()
+  if (next < 0) return
+  event.preventDefault()
+  buttons[next].focus()
+}
+
+// Option counts render on every open; never build an Intl formatter per option per render.
+const countFormats = new Map<string, Intl.NumberFormat>()
 function formatCount(value: number) {
-  return Intl.NumberFormat(locale.value || monitorIntlLocale(), {
-    notation: value >= 10000 ? 'compact' : 'standard',
-  }).format(value)
-}
-
-function onDocumentMouseDown(event: MouseEvent) {
-  if (!isOpen.value) return
-  const target = event.target as Node | null
-  if (!target) return
-  if (containerRef.value?.contains(target)) return
-  if (dropdownRef.value?.contains(target)) return
-  close()
-}
-
-function onDocumentKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape') close()
-}
-
-function onWindowChange() {
-  if (isOpen.value) positionDropdown()
-}
-
-watch(isOpen, async (open) => {
-  if (open) {
-    await nextTick()
-    positionDropdown()
-    document.addEventListener('mousedown', onDocumentMouseDown)
-    document.addEventListener('keydown', onDocumentKeyDown)
-    window.addEventListener('resize', onWindowChange)
-    window.addEventListener('scroll', onWindowChange, true)
-  } else {
-    document.removeEventListener('mousedown', onDocumentMouseDown)
-    document.removeEventListener('keydown', onDocumentKeyDown)
-    window.removeEventListener('resize', onWindowChange)
-    window.removeEventListener('scroll', onWindowChange, true)
+  const notation = value >= 10000 ? 'compact' : 'standard'
+  const loc = locale.value || monitorIntlLocale()
+  const key = `${loc}|${notation}`
+  let format = countFormats.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat(loc, { notation })
+    countFormats.set(key, format)
   }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocumentMouseDown)
-  document.removeEventListener('keydown', onDocumentKeyDown)
-  window.removeEventListener('resize', onWindowChange)
-  window.removeEventListener('scroll', onWindowChange, true)
-})
+  return format.format(value)
+}
 </script>
 
 <style scoped>
@@ -252,7 +220,11 @@ onBeforeUnmount(() => {
 }
 
 .filter-dropdown {
-  @apply w-max min-w-[200px] max-h-[min(50vh,360px)] overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800;
+  @apply w-max min-w-[200px] max-h-[min(50vh,360px)] overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white py-1 shadow-lg shadow-black/10 dark:border-dark-600 dark:bg-dark-800 dark:shadow-black/30;
+}
+
+.filter-dropdown .dropdown-item:focus-visible {
+  @apply bg-gray-100 outline-none dark:bg-dark-700;
 }
 
 .dropdown-item {

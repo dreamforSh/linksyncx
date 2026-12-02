@@ -3,7 +3,11 @@
  * 提供全局 mock 和测试工具
  */
 import { config } from '@vue/test-utils'
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
+import { clearRequestCaches } from '@/api/requestCache'
+
+// Shared GET caches (api/requestCache.ts) live at module scope: start every test cold.
+beforeEach(() => clearRequestCaches())
 
 function createMemoryStorage(): Storage {
   const values = new Map<string, string>()

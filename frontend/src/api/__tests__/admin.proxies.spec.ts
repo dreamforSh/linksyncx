@@ -23,7 +23,8 @@ describe.each([
   it.each([{ items: [] }, { items: [{ id: 1, name: 'valid proxy' }] }])('preserves valid rows: %j', async ({ items }) => {
     const data = wrap(items)
     get.mockResolvedValue({ data })
-    await expect(load()).resolves.toBe(data)
+    // The selector lists come from a shared cache that hands every caller its own copy.
+    await expect(load()).resolves.toEqual(data)
   })
 })
 

@@ -45,11 +45,12 @@
 
     <!-- Teleported so the modal body cannot clip it; placed under (or above) the trigger -->
     <Teleport to="body">
-      <Transition name="select-dropdown">
+      <Transition name="dropdown">
         <div
           v-if="isOpen"
           ref="panelRef"
-          :class="['select-dropdown', layout?.placement === 'top' && 'select-dropdown-top']"
+          class="select-dropdown"
+          :data-placement="placementSide"
           :style="panelStyle"
           tabindex="-1"
           data-testid="proxy-selector-panel"
@@ -477,6 +478,7 @@ import {
   type Virtualizer
 } from '@tanstack/vue-virtual'
 import { adminAPI } from '@/api/admin'
+import { useDropdownPlacement } from '@/composables/useDropdownPlacement'
 import Icon from '@/components/icons/Icon.vue'
 import CountryFlag from '@/components/common/CountryFlag.vue'
 import ClashTag from '@/components/common/ClashTag.vue'
@@ -493,7 +495,6 @@ import {
   buildClashExitRows,
   clashCountryOptions,
   clashProfileOptions,
-  computeDropdownPlacement,
   defaultClashExitFilters,
   effectiveClashExitFilters,
   exitLatencyTone,
@@ -917,65 +918,19 @@ watch([rows, searchQuery], ([list, query], [, previousQuery]) => {
 
 // ==================== Placement ====================
 
-const triggerBox = ref<{ top: number; bottom: number; left: number; width: number } | null>(null)
-const viewport = ref({ width: 0, height: 0 })
-/** Height the open panel needs; measured unclamped right after opening and on resize. */
-const naturalHeight = ref(0)
-const measuring = ref(false)
-
-const layout = computed(() =>
-  triggerBox.value
-    ? computeDropdownPlacement({
-        trigger: triggerBox.value,
-        viewport: viewport.value,
-        panelHeight: naturalHeight.value,
-        minWidth: hasClashExits.value ? 360 : 200
-      })
-    : null
-)
-
-const panelStyle = computed(() => {
-  const style: Record<string, string> = { position: 'fixed', zIndex: '100000020' }
-  const value = layout.value
-  if (!value) return style
-  style.left = `${value.left}px`
-  style.width = `${value.width}px`
-  if (value.placement === 'top') style.bottom = `${value.bottom}px`
-  else style.top = `${value.top}px`
-  if (!measuring.value) style.maxHeight = `${value.maxHeight}px`
-  return style
+// Flips above near the viewport bottom, clamps to the room it gets and follows the trigger on
+// scroll/resize once per frame (shared with Select.vue).
+const { style: panelStyle, side: placementSide } = useDropdownPlacement({
+  open: isOpen,
+  trigger: triggerRef,
+  panel: panelRef,
+  minWidth: () => (hasClashExits.value ? 360 : 200)
 })
-
-const measureTrigger = () => {
-  const rect = triggerRef.value?.getBoundingClientRect()
-  if (!rect) return
-  triggerBox.value = { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width }
-  viewport.value = { width: window.innerWidth, height: window.innerHeight }
-}
-
-const measurePanel = () => {
-  naturalHeight.value = panelRef.value?.offsetHeight ?? 0
-  measuring.value = false
-}
-
-const handleWindowScroll = (event: Event) => {
-  // Scrolling the option list does not move the trigger.
-  if (event.target instanceof Node && panelRef.value?.contains(event.target)) return
-  measureTrigger()
-}
-
-const handleWindowResize = () => {
-  measureTrigger()
-  measuring.value = true
-  nextTick(measurePanel)
-}
 
 // ==================== Open / close ====================
 
 const openDropdown = () => {
   if (props.disabled || isOpen.value) return
-  measureTrigger()
-  measuring.value = true
   isOpen.value = true
 }
 
@@ -1060,15 +1015,11 @@ const handlePanelKeydown = (event: KeyboardEvent) => {
 const addOpenListeners = () => {
   document.addEventListener('click', handleDocumentClick, true)
   document.addEventListener('keydown', handleDocumentKeydown, true)
-  window.addEventListener('scroll', handleWindowScroll, { capture: true, passive: true })
-  window.addEventListener('resize', handleWindowResize)
 }
 
 const removeOpenListeners = () => {
   document.removeEventListener('click', handleDocumentClick, true)
   document.removeEventListener('keydown', handleDocumentKeydown, true)
-  window.removeEventListener('scroll', handleWindowScroll, { capture: true })
-  window.removeEventListener('resize', handleWindowResize)
 }
 
 watch(isOpen, (open) => {
@@ -1082,7 +1033,6 @@ watch(isOpen, (open) => {
   activeKey.value = isSelectableRow(selected) ? selectedRowKey.value : firstSelectableKey(rows.value, false)
   addOpenListeners()
   nextTick(() => {
-    measurePanel()
     searchInputRef.value?.focus()
     // With Clash exits the list gets long: reveal the current binding once the panel is placed.
     nextTick(revealActive)
@@ -1323,22 +1273,5 @@ const handleBatchTest = async () => {
   @apply text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400;
   @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
   @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
-}
-
-/* Dropdown animation (slides from the trigger side) */
-.select-dropdown-enter-active,
-.select-dropdown-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.select-dropdown-enter-from,
-.select-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-
-.select-dropdown-top.select-dropdown-enter-from,
-.select-dropdown-top.select-dropdown-leave-to {
-  transform: translateY(8px);
 }
 </style>

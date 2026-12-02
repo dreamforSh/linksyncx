@@ -13,6 +13,7 @@ import {
   shouldMarkUserUIRequest,
 } from './adminUIRequest'
 import { refreshAuthTokens } from './tokenRefresh'
+import { invalidateRequestCachesFor } from './requestCache'
 import { getAPIBaseURL } from './url'
 export { buildApiUrl, buildGatewayUrl } from './url'
 
@@ -84,6 +85,20 @@ const parseRetryAfterSeconds = (headers: unknown): number | undefined => {
   if (typeof raw !== 'string' || !/^\d+$/.test(raw.trim())) return undefined
   return Number(raw.trim())
 }
+
+// Writes invalidate the cached list reads they may have changed (see requestCache.ts). Runs for
+// failed writes too: a rejected request may still have changed something server-side.
+const isWriteMethod = (method?: string) => !!method && !['get', 'head', 'options'].includes(method.toLowerCase())
+apiClient.interceptors.response.use(
+  (response: AxiosResponse) => {
+    if (isWriteMethod(response.config?.method)) invalidateRequestCachesFor(response.config.url)
+    return response
+  },
+  (error: AxiosError) => {
+    if (isWriteMethod(error?.config?.method)) invalidateRequestCachesFor(error.config?.url)
+    return Promise.reject(error)
+  }
+)
 
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => {

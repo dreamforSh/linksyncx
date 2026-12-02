@@ -26,10 +26,18 @@ export function outputTokensPerSecond(row: ThroughputSource): number | null {
   return output / (windowMs / 1000)
 }
 
+// toLocaleString(locale, options) builds a new Intl.NumberFormat on every call (tens of µs);
+// the usage table formats this twice per row on every render, so reuse one formatter per digit count.
+const tokensPerSecondFormats: Partial<Record<0 | 1, Intl.NumberFormat>> = {}
+
 /** 100 以下保留 1 位小数，以上取整并按千分位分组。 */
 export function formatTokensPerSecond(value: number): string {
   const digits = value < 100 ? 1 : 0
-  return value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  const format = (tokensPerSecondFormats[digits] ??= new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  }))
+  return format.format(value)
 }
 
 /** 导出用数值：保留 2 位小数，无值时为空串。 */

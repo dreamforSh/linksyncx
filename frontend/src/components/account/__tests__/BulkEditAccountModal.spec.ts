@@ -57,6 +57,8 @@ function mountModal(extraProps: Record<string, unknown> = {}) {
       stubs: {
         BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
         ConfirmDialog: true,
+        // Dropdown panels (e.g. the model whitelist) are teleported to <body>; keep them in the wrapper.
+        Teleport: true,
         Select: {
           props: ['modelValue', 'options'],
           emits: ['update:modelValue'],

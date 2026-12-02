@@ -31,10 +31,16 @@ export function isValidUSDLimit(value: unknown): value is number {
 }
 
 // 进度条里的美元金额：去掉多余的 0，避免窄列换行（$5、$3.37、$0.000123）
+const usdCompactFormats = new Map<number, Intl.NumberFormat>()
 export function formatUsdCompact(value: number): string {
   if (!Number.isFinite(value)) return '$0'
   const digits = value !== 0 && Math.abs(value) < 0.01 ? 6 : 2
-  return `$${value.toLocaleString('en-US', { maximumFractionDigits: digits })}`
+  let format = usdCompactFormats.get(digits)
+  if (!format) {
+    format = new Intl.NumberFormat('en-US', { maximumFractionDigits: digits })
+    usdCompactFormats.set(digits, format)
+  }
+  return `$${format.format(value)}`
 }
 
 export type QuotaTone = 'normal' | 'warning' | 'danger'

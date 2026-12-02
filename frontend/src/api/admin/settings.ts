@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from "../client";
+import { createCachedRequest, SHARED_LIST_TTL_MS } from "../requestCache";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import type {
   AccountPlatform,
@@ -1587,12 +1588,17 @@ export interface WebSearchTestResult {
   query: string;
 }
 
-export async function getWebSearchEmulationConfig(): Promise<WebSearchEmulationConfig> {
-  const { data } = await apiClient.get<WebSearchEmulationConfig>(
-    "/admin/settings/web-search-emulation",
-  );
-  return data;
-}
+// Read at setup by both account dialogs that AccountsView keeps mounted (two identical requests
+// per page load before); shared and de-duplicated, cleared by any admin write.
+export const getWebSearchEmulationConfig = createCachedRequest(
+  async (): Promise<WebSearchEmulationConfig> => {
+    const { data } = await apiClient.get<WebSearchEmulationConfig>(
+      "/admin/settings/web-search-emulation",
+    );
+    return data;
+  },
+  { ttlMs: SHARED_LIST_TTL_MS, invalidateOn: ["/admin/"] },
+);
 
 export async function updateWebSearchEmulationConfig(
   config: WebSearchEmulationConfig,

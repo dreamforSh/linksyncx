@@ -6,7 +6,8 @@
       @click="toggle"
       :disabled="disabled"
       :aria-expanded="isOpen"
-      :aria-haspopup="true"
+      aria-haspopup="listbox"
+      :aria-controls="isOpen ? listboxId : undefined"
       :id="id"
       :aria-label="ariaLabel ?? 'Select option'"
       :aria-describedby="ariaDescribedby"
@@ -16,8 +17,7 @@
         error && 'select-trigger-error',
         disabled && 'select-trigger-disabled'
       ]"
-      @keydown.down.prevent="onTriggerKeyDown"
-      @keydown.up.prevent="onTriggerKeyDown"
+      @keydown="onTriggerKeyDown"
     >
       <span class="select-value">
         <slot name="selected" :option="selectedOption">
@@ -40,21 +40,23 @@
         <Icon
           name="chevronDown"
           size="md"
-          :class="['transition-transform duration-200', isOpen && 'rotate-180']"
+          :class="['select-chevron', isOpen && 'rotate-180']"
         />
       </span>
     </button>
 
     <!-- Teleport dropdown to body to escape stacking context -->
     <Teleport to="body">
-      <Transition name="select-dropdown">
+      <Transition name="dropdown">
         <div
           v-if="isOpen"
           ref="dropdownRef"
           class="select-dropdown-portal"
-          :class="[instanceId]"
+          :data-placement="placementSide"
           :style="dropdownStyle"
-          role="listbox"
+          :role="isSearchable ? undefined : 'listbox'"
+          :id="isSearchable ? undefined : listboxId"
+          :aria-activedescendant="isSearchable ? undefined : activeDescendant"
           tabindex="-1"
           @click.stop
           @mousedown.stop
@@ -67,6 +69,11 @@
               ref="searchInputRef"
               v-model="searchQuery"
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              :aria-controls="listboxId"
+              :aria-activedescendant="activeDescendant"
               :placeholder="searchPlaceholderText"
               :aria-label="searchPlaceholderText"
               class="select-search-input"
@@ -75,15 +82,21 @@
           </div>
 
           <!-- Options list -->
-          <div class="select-options" ref="optionsListRef">
+          <div
+            class="select-options"
+            ref="optionsListRef"
+            :role="isSearchable ? 'listbox' : undefined"
+            :id="isSearchable ? listboxId : undefined"
+          >
             <div
               v-for="(option, index) in filteredOptions"
+              :id="optionDomId(index)"
               :key="`${typeof getOptionValue(option)}:${String(getOptionValue(option) ?? '')}`"
               role="option"
               :aria-selected="isSelected(option)"
               :aria-disabled="isOptionDisabled(option)"
               @click.stop="!isOptionDisabled(option) && selectOption(option)"
-              @mouseenter="handleOptionMouseEnter(option, index)"
+              @mousemove="handleOptionMouseMove(option, index)"
               :class="[
                 'select-option',
                 isGroupHeaderOption(option) && 'select-option-group',
@@ -122,14 +135,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { useDropdownPlacement } from '@/composables/useDropdownPlacement'
 
 const { t } = useI18n()
 
-// Instance ID for unique click-outside detection
+// Instance ID for ARIA wiring (listbox / option ids)
 const instanceId = `select-${Math.random().toString(36).substring(2, 9)}`
+const listboxId = `${instanceId}-listbox`
+const optionDomId = (index: number) => `${instanceId}-opt-${index}`
 
 export interface SelectOption {
   value: string | number | boolean | null
@@ -190,9 +206,6 @@ const triggerRef = ref<HTMLButtonElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
 const optionsListRef = ref<HTMLElement | null>(null)
-const dropdownPosition = ref<'bottom' | 'top'>('bottom')
-const triggerRect = ref<DOMRect | null>(null)
-const dropdownViewportPadding = 8
 const dropdownMinimumWidth = 200
 
 // i18n placeholders
@@ -211,34 +224,20 @@ const isSearchable = computed(() => {
   return props.searchable
 })
 
-// Computed style for teleported dropdown
-const dropdownStyle = computed(() => {
-  if (!triggerRect.value) return {}
-
-  const rect = triggerRect.value
-  const viewportRight = Math.max(dropdownViewportPadding, window.innerWidth - dropdownViewportPadding)
-  const left = Math.min(
-    Math.max(dropdownViewportPadding, rect.left),
-    viewportRight
-  )
-  const availableWidth = Math.max(0, viewportRight - left)
-  const preferredMinWidth = Math.max(dropdownMinimumWidth, rect.width)
-  const minWidth = Math.min(preferredMinWidth, availableWidth)
-  const style: Record<string, string> = {
-    position: 'fixed',
-    left: `${left}px`,
-    minWidth: `${minWidth}px`,
-    maxWidth: `${availableWidth}px`,
-    zIndex: '100000020'
+// Placement of the teleported dropdown: flips above near the viewport bottom, clamps its height
+// to the room it gets and follows the trigger on scroll/resize (see useDropdownPlacement).
+const {
+  style: dropdownStyle,
+  side: placementSide
+} = useDropdownPlacement({
+  open: isOpen,
+  trigger: containerRef,
+  panel: dropdownRef,
+  minWidth: dropdownMinimumWidth,
+  widthMode: 'min',
+  onTriggerHidden: () => {
+    isOpen.value = false
   }
-
-  if (dropdownPosition.value === 'top') {
-    style.bottom = `${window.innerHeight - rect.top + 4}px`
-  } else {
-    style.top = `${rect.bottom + 4}px`
-  }
-
-  return style
 })
 
 const getOptionValue = (option: any): any => {
@@ -340,35 +339,19 @@ watch(filteredOptions, () => {
   if (focusedIndex.value >= 0) scrollToFocused()
 })
 
-const handleOptionMouseEnter = (option: any, index: number) => {
+// mousemove (not mouseenter): when the keyboard scrolls the list under a resting pointer, the
+// pointer must not steal the highlight back.
+const handleOptionMouseMove = (option: any, index: number) => {
+  if (focusedIndex.value === index) return
   if (isOptionDisabled(option) || isGroupHeaderOption(option)) return
   focusedIndex.value = index
 }
 
-// Update trigger rect periodically while open to follow scroll/resize
-const updateTriggerRect = () => {
-  if (containerRef.value) {
-    triggerRect.value = containerRef.value.getBoundingClientRect()
-  }
-}
-
-const calculateDropdownPosition = () => {
-  if (!containerRef.value) return
-  updateTriggerRect()
-
-  nextTick(() => {
-    if (!dropdownRef.value || !triggerRect.value) return
-    const dropdownHeight = dropdownRef.value.offsetHeight || 240
-    const spaceBelow = window.innerHeight - triggerRect.value.bottom
-    const spaceAbove = triggerRect.value.top
-
-    if (spaceBelow < dropdownHeight && spaceAbove > dropdownHeight) {
-      dropdownPosition.value = 'top'
-    } else {
-      dropdownPosition.value = 'bottom'
-    }
-  })
-}
+const activeDescendant = computed(() =>
+  focusedIndex.value >= 0 && focusedIndex.value < filteredOptions.value.length
+    ? optionDomId(focusedIndex.value)
+    : undefined
+)
 
 const toggle = () => {
   if (props.disabled) return
@@ -381,7 +364,6 @@ watch(() => props.disabled, (disabled) => {
 
 watch(isOpen, (open) => {
   if (open) {
-    calculateDropdownPosition()
     // Reset focused index to current selection or first item
     if (filteredOptions.value.length === 0) {
       focusedIndex.value = -1
@@ -398,9 +380,10 @@ watch(isOpen, (open) => {
     } else {
       nextTick(() => dropdownRef.value?.focus())
     }
-    // Add scroll listener to update position
-    window.addEventListener('scroll', updateTriggerRect, { capture: true, passive: true })
-    window.addEventListener('resize', calculateDropdownPosition)
+    scrollToFocused()
+    // Click-outside listener only lives while open: a page with dozens of selects would otherwise
+    // run every instance's handler on every click.
+    document.addEventListener('click', handleClickOutside, true)
   } else {
     searchQuery.value = ''
     focusedIndex.value = -1
@@ -409,8 +392,8 @@ watch(isOpen, (open) => {
       clearTimeout(remoteSearchTimer)
       remoteSearchTimer = null
     }
-    window.removeEventListener('scroll', updateTriggerRect, { capture: true })
-    window.removeEventListener('resize', calculateDropdownPosition)
+    typeAheadBuffer = ''
+    document.removeEventListener('click', handleClickOutside, true)
   }
 })
 
@@ -439,10 +422,75 @@ const clearSelection = () => {
 }
 
 // Keyboards
-const onTriggerKeyDown = () => {
-  if (!isOpen.value) {
-    isOpen.value = true
+const PAGE_STEP = 8
+const TYPE_AHEAD_RESET_MS = 600
+let typeAheadBuffer = ''
+let typeAheadTimer: ReturnType<typeof setTimeout> | null = null
+
+const isPrintableKey = (e: KeyboardEvent) =>
+  e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' '
+
+const onTriggerKeyDown = (e: KeyboardEvent) => {
+  if (e.isComposing || props.disabled) return
+  if (isOpen.value) {
+    // Focus normally sits in the panel; this only runs if it came back to the trigger.
+    onDropdownKeyDown(e)
+    return
   }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    isOpen.value = true
+  } else if (isPrintableKey(e) && isSearchable.value && !props.remote) {
+    // Typing on a closed searchable select opens it with the typed text as the query.
+    e.preventDefault()
+    isOpen.value = true
+    searchQuery.value = e.key
+  }
+}
+
+const moveFocusTo = (index: number) => {
+  if (index < 0) return
+  focusedIndex.value = index
+  scrollToFocused()
+}
+
+/** First enabled option at or after (step 1) / at or before (step -1) `from`, clamped to the list. */
+const findEnabledFrom = (from: number, step: 1 | -1): number => {
+  const opts = filteredOptions.value
+  for (let i = Math.max(0, Math.min(from, opts.length - 1)); i >= 0 && i < opts.length; i += step) {
+    if (!isOptionDisabled(opts[i])) return i
+  }
+  return -1
+}
+
+const handleTypeAhead = (key: string) => {
+  if (typeAheadTimer) clearTimeout(typeAheadTimer)
+  typeAheadTimer = setTimeout(() => {
+    typeAheadBuffer = ''
+    typeAheadTimer = null
+  }, TYPE_AHEAD_RESET_MS)
+  const char = key.toLowerCase()
+  // Repeating one letter cycles through the options starting with it.
+  const repeated = typeAheadBuffer.length > 0 && [...typeAheadBuffer].every((c) => c === char)
+  typeAheadBuffer += char
+  const query = repeated ? char : typeAheadBuffer
+  const opts = filteredOptions.value
+  const start = repeated || typeAheadBuffer.length === 1 ? focusedIndex.value + 1 : Math.max(focusedIndex.value, 0)
+  for (let offset = 0; offset < opts.length; offset++) {
+    const idx = (start + offset) % opts.length
+    const opt = opts[idx]
+    if (isOptionDisabled(opt)) continue
+    if (getOptionLabel(opt).toLowerCase().startsWith(query)) {
+      moveFocusTo(idx)
+      return
+    }
+  }
+}
+
+const pickFocused = () => {
+  if (focusedIndex.value < 0 || focusedIndex.value >= filteredOptions.value.length) return
+  const opt = filteredOptions.value[focusedIndex.value]
+  if (!isOptionDisabled(opt)) selectOption(opt)
 }
 
 const onDropdownKeyDown = (e: KeyboardEvent) => {
@@ -450,29 +498,50 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()
-      focusedIndex.value = findNextEnabledIndex(focusedIndex.value + 1)
-      if (focusedIndex.value >= 0) scrollToFocused()
+      moveFocusTo(findNextEnabledIndex(focusedIndex.value + 1))
       break
     case 'ArrowUp':
       e.preventDefault()
-      focusedIndex.value = findPrevEnabledIndex(focusedIndex.value - 1)
-      if (focusedIndex.value >= 0) scrollToFocused()
+      moveFocusTo(findPrevEnabledIndex(focusedIndex.value - 1))
+      break
+    case 'Home':
+    case 'End':
+      // In the search box Home/End keep moving the caret.
+      if (e.target === searchInputRef.value) break
+      e.preventDefault()
+      moveFocusTo(e.key === 'Home' ? findEnabledFrom(0, 1) : findEnabledFrom(filteredOptions.value.length - 1, -1))
+      break
+    case 'PageDown':
+      e.preventDefault()
+      moveFocusTo(findEnabledFrom(focusedIndex.value + PAGE_STEP, -1))
+      break
+    case 'PageUp':
+      e.preventDefault()
+      moveFocusTo(findEnabledFrom(Math.max(0, focusedIndex.value - PAGE_STEP), 1))
       break
     case 'Enter':
       e.preventDefault()
-      if (focusedIndex.value >= 0 && focusedIndex.value < filteredOptions.value.length) {
-        const opt = filteredOptions.value[focusedIndex.value]
-        if (!isOptionDisabled(opt)) selectOption(opt)
-      }
+      pickFocused()
+      break
+    case ' ':
+      // Space picks the highlighted option in a list without a search box (native select behaviour).
+      if (isSearchable.value) break
+      e.preventDefault()
+      pickFocused()
       break
     case 'Escape':
       e.preventDefault()
+      // The panel lives in <body>: without this a surrounding BaseDialog (document keydown
+      // listener) would close together with the dropdown.
+      e.stopPropagation()
       isOpen.value = false
       triggerRef.value?.focus()
       break
     case 'Tab':
       isOpen.value = false
       break
+    default:
+      if (!isSearchable.value && isPrintableKey(e)) handleTypeAhead(e.key)
   }
 }
 
@@ -480,36 +549,29 @@ const scrollToFocused = () => {
   nextTick(() => {
     const list = optionsListRef.value
     if (!list) return
-    const focusedEl = list.children[focusedIndex.value] as HTMLElement
+    const focusedEl = list.children[focusedIndex.value] as HTMLElement | undefined
     if (!focusedEl) return
 
     if (focusedEl.offsetTop < list.scrollTop) {
       list.scrollTop = focusedEl.offsetTop
-    } else if (focusedEl.offsetTop + focusedEl.offsetHeight > list.scrollTop + list.offsetHeight) {
-      list.scrollTop = focusedEl.offsetTop + focusedEl.offsetHeight - list.offsetHeight
+    } else if (focusedEl.offsetTop + focusedEl.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = focusedEl.offsetTop + focusedEl.offsetHeight - list.clientHeight
     }
   })
 }
 
+// Capture phase: dialogs stop click propagation inside their body, and a click may detach its
+// target (re-render) before a bubbling listener could inspect it.
 const handleClickOutside = (event: MouseEvent) => {
-  const target = event.target as HTMLElement
-  // Check if click is inside THIS specific instance's dropdown or trigger
-  const isInDropdown = !!target.closest(`.${instanceId}`)
-  const isInTrigger = containerRef.value?.contains(target)
-
-  if (!isInDropdown && !isInTrigger && isOpen.value) {
-    isOpen.value = false
-  }
+  const target = event.target
+  if (!(target instanceof Node) || !isOpen.value) return
+  if (dropdownRef.value?.contains(target) || containerRef.value?.contains(target)) return
+  isOpen.value = false
 }
 
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
-
 onUnmounted(() => {
-  document.removeEventListener('click', handleClickOutside)
-  window.removeEventListener('scroll', updateTriggerRect, { capture: true })
-  window.removeEventListener('resize', calculateDropdownPosition)
+  document.removeEventListener('click', handleClickOutside, true)
+  if (typeAheadTimer) clearTimeout(typeAheadTimer)
   if (remoteSearchTimer) {
     clearTimeout(remoteSearchTimer)
     remoteSearchTimer = null
@@ -550,6 +612,16 @@ onUnmounted(() => {
   @apply flex-shrink-0 text-gray-400 dark:text-dark-400;
 }
 
+.select-chevron {
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .select-chevron {
+    transition: none;
+  }
+}
+
 .select-clear {
   @apply flex flex-shrink-0 cursor-pointer items-center justify-center;
   @apply rounded text-gray-400 transition-colors;
@@ -559,7 +631,7 @@ onUnmounted(() => {
 
 <style>
 .select-dropdown-portal {
-  @apply w-max min-w-[200px];
+  @apply flex w-max min-w-[200px] flex-col;
   @apply bg-white dark:bg-dark-800;
   @apply rounded-xl;
   @apply border border-gray-200 dark:border-dark-700;
@@ -569,7 +641,7 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-search {
-  @apply flex items-center gap-2 px-3 py-2;
+  @apply flex flex-shrink-0 items-center gap-2 px-3 py-2;
   @apply border-b border-gray-100 dark:border-dark-700;
 }
 
@@ -581,16 +653,22 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-options {
-  @apply max-h-80 overflow-y-auto py-1 outline-none;
+  @apply max-h-80 min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 outline-none;
 }
 
 .select-dropdown-portal .select-option {
   @apply flex items-center justify-between gap-2;
   @apply px-4 py-2.5 text-sm;
   @apply text-gray-700 dark:text-gray-300;
-  @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
+  @apply cursor-pointer transition-colors duration-100;
   pointer-events: auto !important;
+}
+
+/* Touch screens: 44px rows so options are easy to hit */
+@media (pointer: coarse) {
+  .select-dropdown-portal .select-option {
+    @apply min-h-[44px];
+  }
 }
 
 .select-dropdown-portal .select-option-selected {
@@ -624,16 +702,5 @@ onUnmounted(() => {
 .select-dropdown-portal .select-empty {
   @apply px-4 py-8 text-center text-sm;
   @apply text-gray-500 dark:text-dark-400;
-}
-
-.select-dropdown-enter-active,
-.select-dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.select-dropdown-enter-from,
-.select-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
 }
 </style>

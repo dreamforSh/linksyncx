@@ -145,13 +145,17 @@ export function formatCompact(value: unknown): string {
   return v.toLocaleString()
 }
 
+// Built once: tooltips and axis ticks call formatUSD for every point on every hover.
+let usdFormat: Intl.NumberFormat | null = null
+
 /** 金额：$1,284.20 / $0.123 / $0.0012 */
 export function formatUSD(value: unknown): string {
   const v = toFinite(value)
   const abs = Math.abs(v)
   const sign = v < 0 ? '-' : ''
   if (abs >= 1) {
-    return `${sign}$${abs.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    usdFormat ??= new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return `${sign}$${usdFormat.format(abs)}`
   }
   if (abs >= 0.01) return `${sign}$${abs.toFixed(3)}`
   if (abs === 0) return '$0.00'

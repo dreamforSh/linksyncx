@@ -4,8 +4,9 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed, readonly, watch } from 'vue'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
+import { clearRequestCaches } from '@/api/requestCache'
 import type {
   User,
   LoginRequest,
@@ -78,6 +79,9 @@ export const useAuthStore = defineStore('auth', () => {
   // ==================== State ====================
 
   const user = ref<User | null>(null)
+  // Cached list reads (groups, proxies, …) belong to whoever was signed in: drop them on any
+  // login, logout or account switch.
+  watch(() => user.value?.id ?? null, () => clearRequestCaches())
   const token = ref<string | null>(null)
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
