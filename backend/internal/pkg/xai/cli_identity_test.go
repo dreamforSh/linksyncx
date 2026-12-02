@@ -67,7 +67,7 @@ func TestResolveCLIVersionRejectsUnsafeOrTooOld(t *testing.T) {
 		"0.2.120",
 		"1.0.12",
 		"1.0.13-beta.1",
-		"1.0.89\r\nX-Injected: true",
+		"1.0.98\r\nX-Injected: true",
 		"1.0.046",
 		"1.1",
 		"1",
@@ -80,9 +80,9 @@ func TestResolveCLIVersionRejectsUnsafeOrTooOld(t *testing.T) {
 }
 
 func TestCLIUserAgentMatchesGrokBuildTUI(t *testing.T) {
-	// Grok Build 1.0.89 TUI sends "grok-pager/1.0.89 grok-shell/1.0.89 (windows; x86_64)"
+	// Grok Build 1.0.98 TUI sends "grok-pager/1.0.98 grok-shell/1.0.98 (windows; x86_64)"
 	// on Windows; the gateway advertises the macOS build.
-	require.Equal(t, "grok-pager/1.0.89 grok-shell/1.0.89 (macos; aarch64)", CLIUserAgent("1.0.89"))
+	require.Equal(t, "grok-pager/1.0.98 grok-shell/1.0.98 (macos; aarch64)", CLIUserAgent("1.0.98"))
 	require.Equal(t, CLIUserAgent(CLIClientVersion), CLIUserAgent(" "))
 }
 
