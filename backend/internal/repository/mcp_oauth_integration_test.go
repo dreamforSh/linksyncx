@@ -27,6 +27,40 @@ type mcpOAuthIntegrationFixture struct {
 	grantID string
 }
 
+// deleteCommittedTestUser removes a committed test user. LinkSyncX's
+// trg_protect_last_active_admin rejects deleting the last active admin, which a
+// test-promoted user may be at cleanup time; the trigger is disabled only inside
+// this transaction (DDL is transactional, other sessions never see it disabled).
+func deleteCommittedTestUser(ctx context.Context, id int64) error {
+	tx, err := integrationDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE users DISABLE TRIGGER trg_protect_last_active_admin`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id=$1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE users ENABLE TRIGGER trg_protect_last_active_admin`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ensureSpareActiveAdmin commits another active admin for the test's lifetime so
+// demoting or disabling a test admin is not blocked by trg_protect_last_active_admin.
+func ensureSpareActiveAdmin(t *testing.T) {
+	t.Helper()
+	spare := mustCreateUser(t, testEntClient(t), &service.User{Role: service.RoleAdmin, Status: service.StatusActive})
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		require.NoError(t, deleteCommittedTestUser(cleanupCtx, spare.ID))
+	})
+}
+
 // Use committed rows and the production repositories: OAuth owns its database
 // transactions, so wrapping this fixture in testTx would hide lock behavior.
 func newMCPOAuthIntegrationFixture(t *testing.T, ctx context.Context) mcpOAuthIntegrationFixture {
@@ -37,8 +71,7 @@ func newMCPOAuthIntegrationFixture(t *testing.T, ctx context.Context) mcpOAuthIn
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := integrationDB.ExecContext(cleanupCtx, `DELETE FROM users WHERE id=$1`, user.ID)
-		require.NoError(t, err)
+		require.NoError(t, deleteCommittedTestUser(cleanupCtx, user.ID))
 	})
 
 	const redirectURI = "https://client.example/callback?channel=desktop"
@@ -200,6 +233,7 @@ func TestMCPOAuthIntegrationAccountChangesRevokeGrantsPersistently(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	f := newMCPOAuthIntegrationFixture(t, ctx)
+	ensureSpareActiveAdmin(t)
 	users := NewUserRepository(integrationEntClient, integrationDB)
 	user, err := users.GetByID(ctx, f.userID)
 	require.NoError(t, err)
