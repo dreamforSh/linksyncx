@@ -127,7 +127,7 @@ func BuildUserAgent(version string) string {
 }
 
 // GetUserAgentForContext 返回当前请求应使用的 User-Agent。
-// 未钉设备时与历史行为一致：antigravity/<版本> windows/amd64。
+// 未钉设备时为 antigravity/hub/<版本> windows/amd64。
 func GetUserAgentForContext(ctx context.Context) string {
 	goos, goarch := "windows", "amd64"
 	if id, ok := deviceIdentityFromContext(ctx); ok {
@@ -136,14 +136,16 @@ func GetUserAgentForContext(ctx context.Context) string {
 	return formatAntigravityUserAgent(GetUserAgentVersionForContext(ctx), goos, goarch)
 }
 
+// formatAntigravityUserAgent 构造官方 Hub 客户端的 User-Agent：antigravity/hub/<版本> <goos>/<goarch>。
+// Antigravity Hub 以 --subclient_type hub 启动 language server，subclient 类型会写进 HTTP 请求的 UA。
 func formatAntigravityUserAgent(version, goos, goarch string) string {
 	if goos == "" || goarch == "" {
 		goos, goarch = "windows", "amd64"
 	}
 	if normalized := NormalizeUserAgentVersion(version); normalized != "" {
-		return fmt.Sprintf("antigravity/%s %s/%s", normalized, goos, goarch)
+		return fmt.Sprintf("antigravity/hub/%s %s/%s", normalized, goos, goarch)
 	}
-	return fmt.Sprintf("antigravity/%s %s/%s", defaultUserAgentVersion, goos, goarch)
+	return fmt.Sprintf("antigravity/hub/%s %s/%s", defaultUserAgentVersion, goos, goarch)
 }
 
 // antigravityDevice 是一份已校验的官方客户端设备：UA 的 GOOS/GOARCH 与

@@ -36,12 +36,17 @@ const (
 	PlatformZhipu    = "zhipu"    // 智谱 GLM (bigmodel)
 	PlatformDeepseek = "deepseek" // DeepSeek
 	PlatformMiniMax  = "minimax"  // MiniMax (M 系列)
+	PlatformTypeSafe = "typesafe" // TypeSafe AI System One (Jev)
 	// PlatformOpenCodeGo 是 OpenCode 平台（账号类型 Zen 按量 / Go 订阅）。
-	// 值保持 opencode_go 以兼容已落库的分组、配额与 Composite 路由 CHECK。
+	// 值保持 opencode_go 以兼容已落库的账号、分组、配额与 Composite 路由。
 	PlatformOpenCodeGo = "opencode_go"
-	// PlatformCommandCode 是 Command Code Provider API 平台。
+	// PlatformCommandCode 是 Command Code Provider API（多模型聚合，积分计费，
+	// 订阅套餐另有 5 小时 / 每周滚动窗口）。
 	PlatformCommandCode = "command_code"
-	PlatformComposite   = "composite"
+	// PlatformCline 是 Cline API（多模型聚合，OpenAI 兼容 Chat Completions；按量积分计费，
+	// 另有 ClinePass 订阅）。
+	PlatformCline     = "cline"
+	PlatformComposite = "composite"
 )
 
 // Account mode constants 区分国产供应商的「按量付费（余额）」与「Coding Plan」两种接入方式。
@@ -136,10 +141,17 @@ const AntigravityGemini31ProAgentModel = "gemini-pro-agent"
 // 前端通过 getAntigravityDefaultModelMapping 读取这份映射
 var DefaultAntigravityModelMapping = map[string]string{
 	// Claude 白名单
-	"claude-fable-5-1":           "claude-fable-5-1", // 官方模型
-	"claude-fable-5":             "claude-fable-5",   // 官方模型
-	"claude-opus-4-8":            "claude-opus-4-8",  // 官方模型
-	"claude-opus-5-5":            "claude-opus-5-5",
+	"claude-fable-5-1":           "claude-fable-5-1",         // 官方模型
+	"claude-fable-5":             "claude-fable-5",           // 官方模型
+	"claude-opus-5-5":            "claude-opus-5-5-high",     // 简称映射
+	"claude-opus-5-5-high":       "claude-opus-5-5-high",     // 官方模型
+	"claude-opus-5-5-medium":     "claude-opus-5-5-medium",   // 官方模型
+	"claude-opus-5-5-low":        "claude-opus-5-5-low",      // 官方模型
+	"claude-sonnet-5-5":          "claude-sonnet-5-5-high",   // 简称映射
+	"claude-sonnet-5-5-high":     "claude-sonnet-5-5-high",   // 官方模型
+	"claude-sonnet-5-5-medium":   "claude-sonnet-5-5-medium", // 官方模型
+	"claude-sonnet-5-5-low":      "claude-sonnet-5-5-low",    // 官方模型
+	"claude-opus-4-8":            "claude-opus-4-8",          // 官方模型
 	"claude-opus-4-7":            "claude-opus-4-7",          // 官方模型
 	"claude-opus-4-6-thinking":   "claude-opus-4-6-thinking", // 官方模型
 	"claude-opus-4-6":            "claude-opus-4-6-thinking", // 简称映射
@@ -204,10 +216,18 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"gemini-3.8-flash-low":    "gemini-3.8-flash-low",
 	"gemini-3.8-flash-medium": "gemini-3.8-flash-medium",
 	"gemini-3.8-flash-tiered": "gemini-3.8-flash-tiered",
-	"gemini-4-argon":          "gemini-4-argon",
-	"gemini-4-argon-high":     "gemini-4-argon-high",
-	"gemini-4-argon-low":      "gemini-4-argon-low",
-	"gemini-4-argon-medium":   "gemini-4-argon-medium",
+	// Gemini 4 models
+	// Antigravity 上游目录只提供带档位后缀的 ID（gemini-4-carbon-high/-medium/-low、
+	// gemini-4-argon-high/...）。裸名保持自映射：resolveGeminiThinkingVariantForLevel
+	// 会按请求的思考档位（及已观测到的上游目录）解析到真实存在的变体，不会把裸名直接发出。
+	"gemini-4-carbon":        "gemini-4-carbon",
+	"gemini-4-carbon-high":   "gemini-4-carbon-high",
+	"gemini-4-carbon-low":    "gemini-4-carbon-low",
+	"gemini-4-carbon-medium": "gemini-4-carbon-medium",
+	"gemini-4-argon":         "gemini-4-argon",
+	"gemini-4-argon-high":    "gemini-4-argon-high",
+	"gemini-4-argon-low":     "gemini-4-argon-low",
+	"gemini-4-argon-medium":  "gemini-4-argon-medium",
 	// Gemini 3 image 兼容映射（向 3.1 image 迁移）
 	"gemini-3-pro-image":         "gemini-3.1-flash-image",
 	"gemini-3-pro-image-preview": "gemini-3.1-flash-image",
@@ -224,8 +244,10 @@ var DefaultAntigravityModelMapping = map[string]string{
 // aws_region 自动调整为匹配的区域前缀（如 eu.、apac.、jp. 等）
 var DefaultBedrockModelMapping = map[string]string{
 	// Claude Fable
-	"claude-fable-5-1": "anthropic.claude-fable-5-1",
-	"claude-fable-5":   "anthropic.claude-fable-5",
+	"claude-fable-5-2":  "anthropic.claude-fable-5-2",
+	"claude-mythos-5-2": "anthropic.claude-mythos-5-2",
+	"claude-fable-5-1":  "anthropic.claude-fable-5-1",
+	"claude-fable-5":    "anthropic.claude-fable-5",
 	// Claude Opus
 	"claude-opus-5":            "us.anthropic.claude-opus-5-v1",
 	"claude-opus-4-8":          "us.anthropic.claude-opus-4-8-v1",
@@ -237,6 +259,8 @@ var DefaultBedrockModelMapping = map[string]string{
 	"claude-opus-4-1":          "us.anthropic.claude-opus-4-1-20250805-v1:0",
 	"claude-opus-4-20250514":   "us.anthropic.claude-opus-4-20250514-v1:0",
 	// Claude Sonnet
+	// Sonnet 5.5 is available on bedrock-runtime through Global inference only.
+	"claude-sonnet-5-5":          "global.anthropic.claude-sonnet-5-5",
 	"claude-sonnet-5":            "us.anthropic.claude-sonnet-5-v1",
 	"claude-sonnet-4-6-thinking": "us.anthropic.claude-sonnet-4-6",
 	"claude-sonnet-4-6":          "us.anthropic.claude-sonnet-4-6",

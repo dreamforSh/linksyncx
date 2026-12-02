@@ -31,14 +31,18 @@ var dataPlaneProxyErrorReceivers = map[string]bool{
 // 的 receiver，都必须登记在 dataPlaneProxyErrorReceivers 或这里：新加的转发服务类型不会因为没人想起来
 // 而落在护栏之外。
 var nonDataPlaneTransportReceivers = map[string]string{
-	"AccountTestService":          "账号测试：代理不可用的原因回给管理员，不换号",
-	"CNProviderBalanceService":    "余额查询，不是转发",
-	"CNProviderQuotaService":      "配额查询，不是转发",
-	"EmailService":                "SMTP 发信，不经账号代理",
+	"AccountTestService":       "账号测试：代理不可用的原因回给管理员，不换号",
+	"CNProviderBalanceService": "余额查询，不是转发",
+	"CNProviderQuotaService":   "配额查询，不是转发",
+	"EmailService":             "SMTP 发信，不经账号代理",
+	// 显式缓存资源接口（cachedContents 创建 / 延长 / 删除）：代理解析失败 fail-closed，包装为
+	// ErrGeminiCachedContentRequestNotSent；创建由 handler 排除该账号后换号重试，延长 / 删除硬绑定持有账号。
+	"GeminiCachedContentService":  "显式缓存资源接口，换号由 cachedContents handler 负责",
 	"GrokQuotaService":            "配额探测，不是转发",
 	"OllamaCloudUsageService":     "用量页抓取，不是转发",
 	"OpenCodeGoUsageService":      "用量查询，不是转发",
 	"UpstreamBillingProbeService": "计费探测，不是转发",
+	"clineAccountClient":          "余额 / 配额查询客户端：代理 URL 由调用方解析后传入",
 	"coderOpenAIWSClientDialer":   "WS 拨号器本身：代理 URL 由调用方解析后传入",
 	"commandCodeUsageClient":      "用量查询客户端：代理 URL 由调用方解析后传入",
 	"openAIWSConnPool":            "WS 连接池本身：代理 URL 由调用方解析后传入",
@@ -96,7 +100,7 @@ var rawProxyErrorAllowlist = map[string]string{
 	"OpenAIGatewayService.dialLiveSideband":                       "已建立的 Live 通话固定在该账号，无号可换",
 	"OpenAIGatewayService.OpenGrokRealtime":                       "handler 的候选循环遇到任何错误都换下一个账号",
 	"OpenAIGatewayService.ProbeGrokRealtime":                      "握手探测，不是转发",
-	"GeminiMessagesCompatService.ForwardAIStudioGET":              "模型列表 GET，handler 直接回 502",
+	"GeminiMessagesCompatService.doGeminiModelsGET":               "模型列表 GET，handler 直接回 502",
 	"AntigravityGatewayService.TestConnectionWithOptions":         "账号测试，不是转发",
 	"OpenAIGatewayService.DetectOpenAIRequestTimezone":            "出口时区探测，不是转发：失败只记录检测结果并沿用上次时区",
 	"OpenAIGatewayService.ForwardOpenAIResponsesLookup":           "response 只存在于创建它的 API Key 账号，无号可换：handler 直接回 502",

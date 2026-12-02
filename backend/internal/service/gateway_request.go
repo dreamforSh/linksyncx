@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"regexp"
 	"sort"
@@ -70,13 +71,17 @@ type jsonRange struct {
 }
 
 type RequestBodyRef struct {
-	data []byte
+	data   []byte
+	parsed *gatewayRequestBodyState
 }
 
+// NewRequestBodyRef borrows immutable data. Callers must replace the body rather
+// than modify its backing storage while any request or attempt still borrows it.
 func NewRequestBodyRef(data []byte) *RequestBodyRef {
 	return &RequestBodyRef{data: data}
 }
 
+// Bytes returns a read-only view; use Replace to invalidate parsed state.
 func (b *RequestBodyRef) Bytes() []byte {
 	if b == nil {
 		return nil
@@ -96,6 +101,55 @@ func (b *RequestBodyRef) Replace(data []byte) {
 		return
 	}
 	b.data = data
+	// Even replacing with the same slice invalidates the snapshot. Callers may
+	// have reused storage after releasing its previous immutable view.
+	b.parsed = nil
+}
+
+// gatewayRequestBodySeed keys body fingerprints for this process only.
+var gatewayRequestBodySeed = maphash.MakeSeed()
+
+// gatewayRequestBodyState is an immutable snapshot of a successful parse. It
+// owns scalar strings and stores only offsets for large fields, so sharing it
+// between attempts cannot retain an old request body or mutable request state.
+type gatewayRequestBodyState struct {
+	model, metadataUserID, outputEffort, speed string
+	stream, hasSystem, thinkingEnabled         bool
+	maxTokens                                  int
+	protocol                                   string
+	systemRange, messagesRange, inputRange     jsonRange
+	fingerprint                                uint64
+}
+
+func (p *ParsedRequest) saveBodyState() {
+	p.Body.parsed = &gatewayRequestBodyState{
+		model: p.Model, metadataUserID: p.MetadataUserID, outputEffort: p.OutputEffort, speed: p.Speed,
+		stream: p.Stream, hasSystem: p.HasSystem, thinkingEnabled: p.ThinkingEnabled, maxTokens: p.MaxTokens,
+		protocol: p.protocol, systemRange: p.systemRange, messagesRange: p.messagesRange, inputRange: p.inputRange,
+		fingerprint: maphash.Bytes(gatewayRequestBodySeed, p.Body.Bytes()),
+	}
+}
+
+func (p *ParsedRequest) restoreBodyState(state *gatewayRequestBodyState) {
+	p.Model, p.MetadataUserID, p.OutputEffort, p.Speed = state.model, state.metadataUserID, state.outputEffort, state.speed
+	p.Stream, p.HasSystem, p.ThinkingEnabled, p.MaxTokens = state.stream, state.hasSystem, state.thinkingEnabled, state.maxTokens
+	p.protocol = state.protocol
+	p.systemRange, p.messagesRange, p.inputRange = state.systemRange, state.messagesRange, state.inputRange
+}
+
+func (p *ParsedRequest) reusableBodyState(data []byte) *gatewayRequestBodyState {
+	if p.Body == nil || p.Body.parsed == nil || p.Body.parsed.protocol != p.protocol {
+		return nil
+	}
+	current := p.Body.Bytes()
+	// Identity alone would trust the immutable borrowing contract. The content
+	// fingerprint also catches in-place edits of shared storage, which then
+	// reparse as before; it costs one hash pass instead of a full parse.
+	if len(data) == 0 || len(data) != len(current) || &data[0] != &current[0] ||
+		maphash.Bytes(gatewayRequestBodySeed, data) != p.Body.parsed.fingerprint {
+		return nil
+	}
+	return p.Body.parsed
 }
 
 func missingJSONRange() jsonRange {
@@ -232,28 +286,32 @@ func normalizeClaudeCodeLongContextModel(model string) string {
 	return model
 }
 
-// parseGatewayRequestCurrentBody 只做标量和 raw range 轻量解析，不恢复 system/messages 对象图。
-func parseGatewayRequestCurrentBody(parsed *ParsedRequest, protocol string) error {
-	return parseGatewayRequestBody(parsed, protocol, nil)
+// parseGatewayRequestBody 只做标量和 raw range 轻量解析，不恢复 system/messages 对象图。
+// validate 为 false 时要求调用方已经确认 body 是合法 JSON（见 ParseGatewayRequestValidated）。
+func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, validate bool) error {
+	return parseGatewayRequestBodyIndexed(parsed, protocol, nil, validate)
 }
 
-// parseGatewayRequestBody 解析当前请求体。known 恰好描述这份字节时（其不变式保证文档合法）
-// 直接复用，跳过合法性校验与顶层扫描。
-func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, known *jsonBodyIndex) error {
+// parseGatewayRequestBodyIndexed 解析当前请求体。known 恰好描述这份字节时（其不变式保证文档合法）
+// 直接复用，跳过合法性校验与顶层扫描；否则按 validate 决定是否先做全量合法性校验。
+func parseGatewayRequestBodyIndexed(parsed *ParsedRequest, protocol string, known *jsonBodyIndex, validate bool) error {
 	if parsed == nil || parsed.Body == nil {
 		return fmt.Errorf("empty request body")
 	}
+	parsed.Body.parsed = nil
 
 	bodyBytes := parsed.Body.Bytes()
 	idx := known
 	if idx == nil || !sameByteSlice(idx.body, bodyBytes) {
-		if !gjson.ValidBytes(bodyBytes) {
+		if validate && !gjson.ValidBytes(bodyBytes) {
 			return DescribeInvalidJSON(bodyBytes)
 		}
 		idx = newJSONBodyIndex(bodyBytes)
 	}
 
-	// 字段值零拷贝引用请求体；ReplaceBody 后必须重新进入本函数刷新派生状态。
+	// 字段值零拷贝引用请求体，只在本次解析内使用；ReplaceBody 后必须重新进入本函数刷新
+	// 派生状态。持久化的标量字符串必须拥有自己的存储：未转义的 gjson 字符串会引用整份
+	// 请求体，被拷进排队的计费任务后会一直持有它。raw range 仍是零拷贝偏移。
 	clearGatewayRequestDerivedState(parsed)
 	parsed.protocol = protocol
 	fields := scanGatewayRequestFields(idx)
@@ -263,7 +321,7 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, known *json
 		if modelResult.Type != gjson.String {
 			return fmt.Errorf("invalid model field type")
 		}
-		parsed.Model = modelResult.String()
+		parsed.Model = strings.Clone(modelResult.String())
 		if protocol == domain.PlatformAnthropic {
 			normalizedModel := normalizeClaudeCodeLongContextModel(parsed.Model)
 			if normalizedModel != parsed.Model {
@@ -289,14 +347,15 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, known *json
 		parsed.Stream = streamResult.Bool()
 	}
 
-	parsed.MetadataUserID = fields.metadataUserID.String()
+	parsed.MetadataUserID = strings.Clone(fields.metadataUserID.String())
 
 	thinkingType := fields.thinkingType.String()
-	parsed.ThinkingEnabled = thinkingType == "enabled" || thinkingType == "adaptive" || (protocol == domain.PlatformAnthropic && claude.IsOpus55(parsed.Model))
+	parsed.ThinkingEnabled = thinkingType == "enabled" || thinkingType == "adaptive" || thinkingType == "between_tools" ||
+		(protocol == domain.PlatformAnthropic && isClaude55SignedThinkingModel(parsed.Model))
 
-	parsed.OutputEffort = strings.TrimSpace(fields.outputEffort.String())
+	parsed.OutputEffort = strings.Clone(strings.TrimSpace(fields.outputEffort.String()))
 	if protocol == domain.PlatformAnthropic {
-		parsed.Speed = strings.ToLower(strings.TrimSpace(fields.speed.String()))
+		parsed.Speed = strings.Clone(strings.ToLower(strings.TrimSpace(fields.speed.String())))
 	}
 
 	maxTokensResult := fields.maxTokens
@@ -311,11 +370,12 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, known *json
 	setGatewayRequestRanges(parsed, protocol, &fields)
 	parsed.parsedBody = bodyBytes
 	parsed.bodyIndex = idx
+	parsed.saveBodyState()
 	return nil
 }
 
 func refreshGatewayRequestRanges(parsed *ParsedRequest, protocol string) error {
-	return parseGatewayRequestCurrentBody(parsed, protocol)
+	return parseGatewayRequestBody(parsed, protocol, true)
 }
 
 // DescribeInvalidJSON returns a diagnostic error for a request body that
@@ -424,8 +484,20 @@ func normalizeSessionUserAgentFallback(raw string) string {
 // protocol 指定请求协议格式（domain.PlatformAnthropic / domain.PlatformGemini），
 // 不同协议使用不同的 system/messages 字段名。
 func ParseGatewayRequest(body *RequestBodyRef, protocol string) (*ParsedRequest, error) {
+	return parseGatewayRequest(body, protocol, true)
+}
+
+// ParseGatewayRequestValidated 与 ParseGatewayRequest 结果相同，但要求调用方已经确认
+// body 是合法 JSON（例如 handler 已对同一份字节做过 gjson.ValidBytes，且此后的改写只
+// 经过 sjson）。它跳过这次全量校验——1 MiB body 上约 510µs，占解析耗时的七成。
+// 非法 JSON 的语义与未校验版本不同，只允许在校验过同一份字节的调用点使用。
+func ParseGatewayRequestValidated(body *RequestBodyRef, protocol string) (*ParsedRequest, error) {
+	return parseGatewayRequest(body, protocol, false)
+}
+
+func parseGatewayRequest(body *RequestBodyRef, protocol string, validate bool) (*ParsedRequest, error) {
 	parsed := &ParsedRequest{Body: body}
-	if err := parseGatewayRequestCurrentBody(parsed, protocol); err != nil {
+	if err := parseGatewayRequestBody(parsed, protocol, validate); err != nil {
 		return nil, err
 	}
 	return parsed, nil
@@ -490,8 +562,13 @@ func (p *ParsedRequest) CloneForBody(body []byte) (*ParsedRequest, error) {
 	clone := *p
 	clone.Body = NewRequestBodyRef(body)
 	clone.OnUpstreamAccepted = nil
-	// 同一份字节的派生状态已随结构体拷贝过来，无需再全量解析一遍。
-	if sameByteSlice(p.parsedBody, body) {
+	// 同一份字节（且内容未被原地改写）的派生状态可直接复用，无需再全量解析一遍；
+	// parsedBody/bodyIndex 已随结构体拷贝过来，对应的正是这份字节。
+	if state := p.reusableBodyState(body); state != nil {
+		clone.Body.parsed = state
+		// Restore derived fields just as reparsing would; callers can have
+		// temporarily overridden exported fields such as Model for routing.
+		clone.restoreBodyState(state)
 		return &clone, nil
 	}
 	if err := refreshGatewayRequestRanges(&clone, clone.protocol); err != nil {
@@ -510,17 +587,19 @@ func (p *ParsedRequest) replaceBodyIndexed(data []byte, idx *jsonBodyIndex) erro
 	if p == nil {
 		return fmt.Errorf("parse request: empty request")
 	}
+	if state := p.reusableBodyState(data); state != nil {
+		p.restoreBodyState(state)
+		return nil
+	}
 	if p.Body == nil {
 		p.Body = NewRequestBodyRef(data)
 	} else {
 		p.Body.Replace(data)
 	}
-	// 改写函数未改动请求体时会原样返回同一切片：派生状态已对应这份字节，跳过全量
-	// 重解析（大请求体单次即可达毫秒级，转发链路上会连续调用多次）。
-	if sameByteSlice(p.parsedBody, data) {
-		return nil
-	}
-	if err := parseGatewayRequestBody(p, p.protocol, idx); err != nil {
+	// 改写函数未改动请求体时会原样返回同一切片：上面的 reusableBodyState 已按同一切片 +
+	// 内容指纹跳过全量重解析（大请求体单次即可达毫秒级，转发链路上会连续调用多次）；
+	// 走到这里说明字节确实变了（或被原地改写），必须重新解析。
+	if err := parseGatewayRequestBodyIndexed(p, p.protocol, idx, true); err != nil {
 		clearGatewayRequestRanges(p)
 		return err
 	}
@@ -649,22 +728,90 @@ func StripEmptyTextBlocks(body []byte) []byte {
 	return out
 }
 
-// validateClaudeOpus55Request rejects settings that the upstream cannot honor.
+// isClaude55SignedThinkingModel identifies models (including Fable/Mythos 5.2) whose default thinking mode
+// requires signed history to survive protocol conversion and request filtering.
+func isClaude55SignedThinkingModel(model string) bool {
+	return claude.IsOpus55(model) || claude.IsSonnet55(model) || claude.IsHaiku55(model) || claude.IsFable52(model) || claude.IsMythos52(model)
+}
+
+// validateClaude55Request rejects settings that the upstream cannot honor.
 // Call before OAuth mimicry can remove tool_choice or alter thinking defaults.
-func validateClaudeOpus55Request(body []byte, model string) error {
-	if !claude.IsOpus55(model) {
+func validateClaude55Request(body []byte, model string) error {
+	if !isClaude55SignedThinkingModel(model) {
 		return nil
 	}
-	switch gjson.GetBytes(body, "thinking.type").String() {
+	isSonnet55 := claude.IsSonnet55(model)
+	isHaiku55 := claude.IsHaiku55(model)
+	isClaude52 := claude.IsFable52(model) || claude.IsMythos52(model)
+	thinkingType := gjson.GetBytes(body, "thinking.type").String()
+	switch thinkingType {
 	case "disabled", "enabled":
-		return fmt.Errorf("claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort")
+		if isHaiku55 {
+			// haiku-5-5：enabled 一律 400（用 adaptive）；disabled 仅 high 及以下
+			// 可用，xhigh/max 上 400。见官方 migration guide。
+			if thinkingType == "enabled" {
+				return fmt.Errorf("claude-haiku-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort")
+			}
+			switch gjson.GetBytes(body, "output_config.effort").String() {
+			case "xhigh", "max":
+				return fmt.Errorf("claude-haiku-5-5 thinking.type=disabled supports only low, medium or high effort")
+			}
+			break
+		}
+		if isSonnet55 {
+			return fmt.Errorf("claude-sonnet-5-5 requires adaptive thinking or thinking.type=between_tools; omit thinking or use one of those modes")
+		}
+		return fmt.Errorf("%s requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort", model)
+	case "between_tools":
+		if !isSonnet55 {
+			if isHaiku55 {
+				return fmt.Errorf("claude-haiku-5-5 requires adaptive thinking; thinking.type=between_tools is unsupported (use thinking.type=disabled at high effort or below)")
+			}
+			return fmt.Errorf("%s requires adaptive thinking; thinking.type=between_tools is unsupported", model)
+		}
+		effort := gjson.GetBytes(body, "output_config.effort").String()
+		if effort == "xhigh" || effort == "max" {
+			return fmt.Errorf("claude-sonnet-5-5 thinking.type=between_tools supports only low, medium or high effort")
+		}
+		for _, field := range []string{"thinking.display", "thinking.budget_tokens", "thinking.block_binding"} {
+			if gjson.GetBytes(body, field).Exists() {
+				return fmt.Errorf("claude-sonnet-5-5 thinking.type=between_tools does not support %s", field)
+			}
+		}
 	}
-	if gjson.GetBytes(body, "tool_choice").String() == "required" {
-		return fmt.Errorf("claude-opus-5-5 does not support forced tool_choice; use auto or none")
+	modelName := model
+	if isSonnet55 {
+		modelName = "claude-sonnet-5-5"
 	}
-	switch gjson.GetBytes(body, "tool_choice.type").String() {
-	case "any", "tool", "function", "custom", "namespace":
-		return fmt.Errorf("claude-opus-5-5 does not support forced tool_choice; use auto or none")
+	if isHaiku55 {
+		modelName = "claude-haiku-5-5"
+	}
+	// haiku-5-5 接受强制 tool_choice（响应以 tool call 开头、无 thinking 块），
+	// 与 opus/sonnet-5-5 不同，不拦截。见官方 migration guide。
+	if !isHaiku55 {
+		if gjson.GetBytes(body, "tool_choice").String() == "required" {
+			return fmt.Errorf("%s does not support forced tool_choice; use auto or none", modelName)
+		}
+		switch gjson.GetBytes(body, "tool_choice.type").String() {
+		case "any", "tool", "function", "custom", "namespace":
+			return fmt.Errorf("%s does not support forced tool_choice; use auto or none", modelName)
+		}
+	}
+	if isSonnet55 || isHaiku55 || isClaude52 {
+		if temperature := gjson.GetBytes(body, "temperature"); temperature.Exists() && (temperature.Type != gjson.Number || temperature.Float() != 1) {
+			return fmt.Errorf("%s does not support non-default temperature", modelName)
+		}
+		// Haiku 5.5 只接受显式 top_p=0.99；保留 Sonnet 5.5 既有的区间策略。
+		if topP := gjson.GetBytes(body, "top_p"); topP.Exists() && (topP.Type != gjson.Number ||
+			((isHaiku55 || isClaude52) && topP.Float() != 0.99) || (isSonnet55 && (topP.Float() < 0.99 || topP.Float() > 1))) {
+			return fmt.Errorf("%s does not support non-default top_p", modelName)
+		}
+		if gjson.GetBytes(body, "top_k").Exists() {
+			return fmt.Errorf("%s does not support top_k", modelName)
+		}
+		if (isHaiku55 || isClaude52) && gjson.GetBytes(body, "temperature").Exists() && gjson.GetBytes(body, "top_p").Exists() {
+			return fmt.Errorf("%s does not allow temperature and top_p together; omit both", modelName)
+		}
 	}
 	return nil
 }
@@ -681,8 +828,8 @@ func validateClaudeOpus55Request(body []byte, model string) error {
 //
 // 策略 (anthropic-strict only)：
 //   - 当 thinking.type 不是 "enabled"/"adaptive"：移除所有 thinking 相关块
-//   - 当 thinking.type 是 "enabled"/"adaptive"：仅移除缺失/无效 signature 的 thinking 块（避免 400）
-//     (blocks with missing/empty/dummy signatures that would cause 400 errors)
+//   - 当 thinking.type 是 "enabled"/"adaptive"：移除缺失/无效 signature 的 thinking 块（避免 400）
+//   - 对要求签名历史完整的 5.5 模型，一旦有无效块，移除历史中的全部 thinking 块
 func FilterThinkingBlocks(body []byte, mappedModel string) []byte {
 	return filterThinkingBlocksIndexed(body, mappedModel, nil)
 }
@@ -692,7 +839,7 @@ func filterThinkingBlocksIndexed(body []byte, mappedModel string, idx *jsonBodyI
 	if !ShouldPreFilterThinkingBlocks(mappedModel) {
 		return body
 	}
-	return filterThinkingBlocksInternal(body, claude.IsOpus55(mappedModel), idx)
+	return filterThinkingBlocksInternal(body, isClaude55SignedThinkingModel(mappedModel), idx)
 }
 
 // FilterThinkingBlocksForRetry strips thinking-related constructs for retry scenarios.
@@ -763,6 +910,9 @@ func FilterThinkingBlocksForRetry(body []byte, mappedModel string) []byte {
 		bytes.Contains(body, patternThinkingFieldSpaced)
 	if !hasEmptyContent && !hasEmptyTextBlock && !containsThinkingBlocks {
 		if topThinking := gjson.Get(jsonStr, "thinking"); topThinking.Exists() {
+			if claude.IsSonnet55(mappedModel) && topThinking.Get("type").String() == "between_tools" {
+				return body
+			}
 			if out, err := sjson.DeleteBytes(body, "thinking"); err == nil {
 				out = removeThinkingDependentContextStrategies(out)
 				return out
@@ -780,7 +930,9 @@ func FilterThinkingBlocksForRetry(body []byte, mappedModel string) []byte {
 	modified := false
 
 	// Disable top-level thinking mode for retry to avoid structural/signature constraints upstream.
-	deleteTopLevelThinking := gjson.Get(jsonStr, "thinking").Exists()
+	thinkingMode := gjson.Get(jsonStr, "thinking.type").String()
+	deleteTopLevelThinking := gjson.Get(jsonStr, "thinking").Exists() &&
+		(!claude.IsSonnet55(mappedModel) || thinkingMode != "between_tools")
 
 	for i := 0; i < len(messages); i++ {
 		msgMap, ok := messages[i].(map[string]any)
@@ -1030,8 +1182,9 @@ const anthropicBetaContextManagementToken = "context-management-2025-06-27"
 //   - pi-ai（Harness 使用的 Anthropic provider）会为 opus5 生成形如
 //     `{"role":"system","content":[],"output_config":{"effort":"high"}}` 的控制消息，
 //     并请求 `mid-conversation-output-config-2026-07-01` beta
-//   - 该 output_config 是 **message 级**字段，只有该 beta 保护；顶层 output_config/effort
-//     不受它约束
+//   - Claude Code 也会以 `per-turn-control-2026-07-01` 请求该能力
+//   - 该 output_config 是 **message 级**字段，由上述任一 beta 保护；顶层 output_config/effort
+//     不受它们约束
 //   - OAuth mimic 用 FullClaudeCodeMimicryBetas 覆盖客户端 beta；固定列表漏该 beta 时
 //     body 字段与 header 不对称 → 上游报 "output_config: Extra inputs are not permitted"
 //   - 缺 token 时净化消息级 output_config（详见 stripAnthropicMessageOutputConfigUnlessBeta）
@@ -1085,7 +1238,7 @@ func sanitizeAnthropicBodyForBetaTokensView(view *jsonBodyView, anthropicBetaHea
 		changed = true
 	}
 
-	// messages[].output_config：mid-conversation-output-config beta 专属字段。
+	// messages[].output_config：需要 mid-conversation-output-config 或 per-turn-control beta。
 	// 顶层 output_config / effort 不受该 beta 约束，本分支只净化消息内字段。
 	if stripAnthropicMessageOutputConfigUnlessBeta(view, anthropicBetaHeader) {
 		changed = true
@@ -1134,17 +1287,18 @@ func anthropicBetaTokensContains(header, token string) bool {
 }
 
 // stripAnthropicMessageOutputConfigUnlessBeta 在 anthropic-beta header 缺
-// mid-conversation-output-config beta 时，净化 **messages[].output_config**：
+// mid-conversation-output-config 和 per-turn-control 两种 beta 时，净化 **messages[].output_config**：
 //   - 仅为携带 message-level output_config 的消息剥该字段；
 //   - 若该消息 role=system 且 content 无正文（缺失 / null / 空 string / 空 array /
 //     仅空 text 块），整条删除（pi-ai 为 opus5 生成的空 system 控制消息即此形态）；
 //   - system 有正文则保留正文与其余字段；user/assistant 只剥字段，绝不整条删除；
 //   - 无任何消息携带该字段时返回原 body（字节 no-op）。
 //
-// header 含该 beta 时完全保留。顶层 output_config / effort 不属于该 beta 保护范围，
+// header 含任一 beta 时完全保留。顶层 output_config / effort 不属于这些 beta 保护范围，
 // 本函数不做任何处理。多条删除用「稳健重建」实现，保留其余字段与消息先后顺序。
 func stripAnthropicMessageOutputConfigUnlessBeta(view *jsonBodyView, anthropicBetaHeader string) bool {
-	if anthropicBetaTokensContains(anthropicBetaHeader, claude.BetaMidConversationOutputConfig) {
+	if anthropicBetaTokensContains(anthropicBetaHeader, claude.BetaMidConversationOutputConfig) ||
+		anthropicBetaTokensContains(anthropicBetaHeader, claude.BetaPerTurnControl) {
 		return false
 	}
 	// 快速路径：body 中不含 output_config 字面量时无需解析。
@@ -1432,7 +1586,9 @@ func FilterSignatureSensitiveBlocksForRetry(body []byte, mappedModel string) []b
 // filterThinkingBlocksInternal removes invalid thinking blocks from request
 // 策略：
 //   - 当 thinking.type 不是 "enabled"/"adaptive"：移除所有 thinking 相关块
-//   - 当 thinking.type 是 "enabled"/"adaptive"：仅移除缺失/无效 signature 的 thinking 块
+//   - 当 thinking.type 是 "enabled"/"adaptive"：移除缺失/无效 signature 的 thinking 块
+//   - 对 5.5 模型，只要历史中有无效 thinking，就移除所有 thinking/redacted_thinking，
+//     避免留下不连续的签名历史
 func filterThinkingBlocksInternal(body []byte, alwaysThinking bool, idx *jsonBodyIndex) []byte {
 	// Fast path: if body doesn't contain "thinking", skip parsing
 	if !thinkingContentPatterns.containedIn(body) {
@@ -1531,6 +1687,44 @@ func filterThinkingBlocksDecoded(body []byte, alwaysThinking bool) []byte {
 
 	if !filtered {
 		return body
+	}
+	if alwaysThinking {
+		for _, msg := range messages {
+			msgMap, ok := msg.(map[string]any)
+			if !ok {
+				continue
+			}
+			content, ok := msgMap["content"].([]any)
+			if !ok {
+				continue
+			}
+			cleaned := make([]any, 0, len(content))
+			for _, block := range content {
+				blockMap, ok := block.(map[string]any)
+				if !ok {
+					cleaned = append(cleaned, block)
+					continue
+				}
+				blockType, _ := blockMap["type"].(string)
+				if blockType == "thinking" || blockType == "redacted_thinking" {
+					continue
+				}
+				if blockType == "" {
+					if _, hasThinking := blockMap["thinking"]; hasThinking {
+						continue
+					}
+				}
+				cleaned = append(cleaned, block)
+			}
+			if len(cleaned) == 0 {
+				placeholder := "(content removed)"
+				if role, _ := msgMap["role"].(string); role == "assistant" {
+					placeholder = "(assistant content removed)"
+				}
+				cleaned = append(cleaned, map[string]any{"type": "text", "text": placeholder})
+			}
+			msgMap["content"] = cleaned
+		}
 	}
 
 	newBody, err := json.Marshal(req)

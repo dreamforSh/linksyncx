@@ -258,7 +258,8 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	// - 若尚未观测到上游目录，尊重自映射（保持历史行为与测试预期）；
 	// - 若已观测到上游目录且上游没有裸名但有同族思考变体（如 gemini-4-argon-high），
 	//   则解析到该真实上游变体，避免直接发裸名 404。
-	if mapped, matched := resolveRequestedModelInMapping(mapping, model); matched {
+	mapped, modelMatched := resolveRequestedModelInMapping(mapping, model)
+	if modelMatched {
 		if strings.TrimSpace(mapped) != model {
 			return "", false
 		}
@@ -292,8 +293,19 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 
 	for _, level := range order {
 		candidate := model + "-" + level
-		if mapped, matched := resolveRequestedModelInMapping(mapping, candidate); matched && strings.TrimSpace(mapped) != "" {
-			return mapped, true
+		var (
+			variantMapped  string
+			variantMatched bool
+		)
+		if modelMatched {
+			// 裸名已在映射表中（含通配符命中的真实裸模型，如 gemini-2.5* → gemini-2.5-flash）：
+			// 只认精确的变体键，避免通配符凭空推导出上游不存在的变体。
+			variantMapped, variantMatched = mapping[candidate]
+		} else {
+			variantMapped, variantMatched = resolveRequestedModelInMapping(mapping, candidate)
+		}
+		if variantMatched && strings.TrimSpace(variantMapped) != "" {
+			return variantMapped, true
 		}
 	}
 	return "", false

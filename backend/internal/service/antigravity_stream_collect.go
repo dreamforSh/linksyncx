@@ -241,7 +241,8 @@ func (a *antigravityStreamAccumulator) usage() *ClaudeUsage {
 		}
 	}
 	return &ClaudeUsage{
-		InputTokens:          prompt - cached,
+		// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
+		InputTokens:          max(prompt-cached, 0),
 		OutputTokens:         output + thoughts,
 		CacheReadInputTokens: cached,
 		ImageOutputTokens:    imageTokens,

@@ -255,13 +255,6 @@
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2">
                     <span class="truncate font-medium">{{ row.proxy.name }}</span>
-                    <!-- Account count badge -->
-                    <span
-                      v-if="row.proxy.account_count !== undefined"
-                      class="inline-flex flex-shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-dark-600 dark:text-gray-400"
-                    >
-                      {{ row.proxy.account_count }}
-                    </span>
                     <!-- Test result badges -->
                     <template v-if="testResults[row.proxy.id]">
                       <span
@@ -287,6 +280,16 @@
                     {{ row.proxy.protocol }}://{{ row.proxy.host }}:{{ row.proxy.port }}
                   </div>
                 </div>
+
+                <!-- Account count: accounts currently bound to this proxy -->
+                <span
+                  v-if="row.proxy.account_count !== undefined"
+                  class="account-count-badge"
+                  :title="t('admin.proxies.selectorAccountCountTitle')"
+                  data-test="proxy-account-count"
+                >
+                  {{ t('admin.proxies.selectorAccountCount', row.proxy.account_count) }}
+                </span>
 
                 <!-- Individual test button -->
                 <button
@@ -1308,6 +1311,11 @@ const handleBatchTest = async () => {
 .select-empty {
   @apply px-4 py-8 text-center text-sm;
   @apply text-gray-500 dark:text-dark-400;
+}
+
+.account-count-badge {
+  @apply inline-flex flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums;
+  @apply bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400;
 }
 
 .test-btn {

@@ -350,7 +350,8 @@ func TestCodexIdentityOverrideUA_UsesCredentialSource(t *testing.T) {
 func TestApplyLiveUpstreamIdentityHeaders_UsesAccountUA(t *testing.T) {
 	h := http.Header{}
 	applyLiveUpstreamIdentityHeaders(h, "codex-tui/0.150.0 (Windows 10.0.26100; x86_64) WindowsTerminal")
-	require.Equal(t, "codex-tui/"+CodexCanonicalClientVersion()+" (Windows 10.0.26100; x86_64) WindowsTerminal", h.Get("user-agent"))
+	// Upstream normalizes the legacy codex-tui identity to the CLI identity (codex_cli_rs).
+	require.Equal(t, "codex_cli_rs/"+CodexCanonicalClientVersion()+" (Windows 10.0.26100; x86_64) WindowsTerminal", h.Get("user-agent"))
 	require.Equal(t, CodexCanonicalClientVersion(), h.Get("version"))
 }
 

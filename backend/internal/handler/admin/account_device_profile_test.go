@@ -48,7 +48,7 @@ func TestRandomDeviceProfileHandler(t *testing.T) {
 	data, ok = body["data"].(map[string]any)
 	require.True(t, ok)
 	ua, _ := data["user_agent"].(string)
-	require.True(t, strings.HasPrefix(ua, "codex-tui/"), ua)
+	require.True(t, strings.HasPrefix(ua, "codex_cli_rs/"), ua)
 
 	code, body = serveDeviceProfile(router, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/device-profile/random?platform=gemini", nil))
 	require.Equal(t, http.StatusBadRequest, code)
@@ -73,7 +73,7 @@ func TestRandomDeviceProfilesHandler(t *testing.T) {
 		profile, ok := raw.(map[string]any)
 		require.True(t, ok)
 		ua, _ := profile["user_agent"].(string)
-		require.True(t, strings.HasPrefix(ua, "codex-tui/"), ua)
+		require.True(t, strings.HasPrefix(ua, "codex_cli_rs/"), ua)
 		seen[ua] = struct{}{}
 	}
 	require.Len(t, seen, 5)

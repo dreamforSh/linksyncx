@@ -28,7 +28,7 @@
         :rows="endpointRows"
         :name-header="t('usage.endpoint')"
         :metric="metric"
-        :columns="['requests', 'tokens', 'actual', 'standard']"
+        :columns="distributionColumns"
         :loading="loading"
         :expandable="enableBreakdown"
         :expanded-key="expandedKey"
@@ -44,7 +44,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
-import DistributionTable, { type DistributionRow } from './DistributionTable.vue'
+import DistributionTable, { type DistributionColumn, type DistributionRow } from './DistributionTable.vue'
 import type { EndpointStat, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
 import { formatCompact, formatUSD } from './chartTheme'
@@ -66,6 +66,7 @@ const props = withDefaults(
     showMetricToggle?: boolean
     showSourceToggle?: boolean
     enableBreakdown?: boolean
+    showAccountCost?: boolean
     startDate?: string
     endDate?: string
     filters?: Record<string, any>
@@ -79,7 +80,8 @@ const props = withDefaults(
     source: 'inbound',
     showMetricToggle: false,
     showSourceToggle: false,
-    enableBreakdown: true
+    enableBreakdown: true,
+    showAccountCost: true
   }
 )
 
@@ -98,6 +100,13 @@ const metricOptions = computed(() => [
   { value: 'tokens' as DistributionMetric, label: t('admin.dashboard.metricTokens') },
   { value: 'actual_cost' as DistributionMetric, label: t('admin.dashboard.metricActualCost') }
 ])
+
+// 账号成本列仅管理端展示（用户侧接口不返回 account_cost）
+const distributionColumns = computed<DistributionColumn[]>(() =>
+  props.showAccountCost
+    ? ['requests', 'tokens', 'actual', 'accountCost', 'standard']
+    : ['requests', 'tokens', 'actual', 'standard']
+)
 
 const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
@@ -146,6 +155,7 @@ const endpointRows = computed<DistributionRow[]>(() =>
     requests: toFiniteNumber(item.requests),
     tokens: toFiniteNumber(item.total_tokens),
     actual: toFiniteNumber(item.actual_cost),
+    accountCost: toFiniteNumber(item.account_cost),
     standard: toFiniteNumber(item.cost)
   }))
 )

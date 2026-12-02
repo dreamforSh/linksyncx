@@ -117,3 +117,79 @@ func TestExtractTestPartsFromSSEResponse_Image(t *testing.T) {
 	require.Equal(t, "data:image/png;base64,QUJD", images[0].URL)
 	require.Equal(t, "image/png", images[0].MimeType)
 }
+
+func TestAntigravityBuildGeminiTestRequest_IncludesValidatedToolConfig(t *testing.T) {
+	t.Parallel()
+
+	svc := &AntigravityGatewayService{}
+	raw, err := svc.buildGeminiTestRequestWithThinking("proj-123", "gemini-3.8-flash-high", "gemini-3.8-flash-high", "", "")
+	require.NoError(t, err)
+
+	var v1Req map[string]any
+	require.NoError(t, json.Unmarshal(raw, &v1Req))
+	require.Equal(t, "proj-123", v1Req["project"])
+	require.Equal(t, "gemini-3.8-flash-high", v1Req["model"])
+
+	inner, ok := v1Req["request"].(map[string]any)
+	require.True(t, ok)
+	toolCfg, ok := inner["toolConfig"].(map[string]any)
+	require.True(t, ok, "expected toolConfig to be present in Gemini test request")
+	fcCfg, ok := toolCfg["functionCallingConfig"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "VALIDATED", fcCfg["mode"])
+}
+
+func TestExtractTestPartsFromSSEResponse_ExtractsTextAndInlineImages(t *testing.T) {
+	t.Parallel()
+
+	sse := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Here is your image\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}}]}}]}}\n\n"
+	text, thinking, images := extractTestPartsFromSSEResponse([]byte(sse))
+	require.Equal(t, "Here is your image", text)
+	require.Empty(t, thinking)
+	require.Len(t, images, 1)
+	require.Equal(t, "image/png", images[0].MimeType)
+	require.Equal(t, "data:image/png;base64,iVBORw0KGgo=", images[0].URL)
+}
+
+func TestAntigravityShouldUseGeminiTestBuilder_UsesMappedModel(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, shouldUseAntigravityGeminiTestRequest("custom-alias", "gemini-2.5-flash"))
+	require.True(t, shouldUseAntigravityGeminiTestRequest("gemini-3.1-pro", "gemini-pro-agent"))
+	require.False(t, shouldUseAntigravityGeminiTestRequest("gemini-alias", "claude-sonnet-4-6"))
+	require.False(t, shouldUseAntigravityGeminiTestRequest("claude-sonnet-4-6", "claude-sonnet-4-6"))
+}
+
+// 与其他平台一致：连接测试发送管理员的提示词（默认 "hi"），并给思考模型留出回答空间。
+// Gemini 4 / 思考变体使用更高的 antigravityThinkingTestMaxOutputTokens。
+func TestAntigravityBuildGeminiTestRequest_UsesPromptAndRoomToAnswer(t *testing.T) {
+	t.Parallel()
+
+	svc := &AntigravityGatewayService{}
+	for _, tc := range []struct{ prompt, want string }{{"hello there", "hello there"}, {"", "hi"}, {"   ", "hi"}} {
+		raw, err := svc.buildGeminiTestRequestWithThinking("proj-123", "gemini-4-argon-high", "gemini-4-argon-high", tc.prompt, "")
+		require.NoError(t, err)
+		var v1Req map[string]any
+		require.NoError(t, json.Unmarshal(raw, &v1Req))
+		inner := v1Req["request"].(map[string]any)
+		parts := inner["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+		require.Equal(t, tc.want, parts[0].(map[string]any)["text"], "prompt %q", tc.prompt)
+		genCfg := inner["generationConfig"].(map[string]any)
+		require.EqualValues(t, antigravityThinkingTestMaxOutputTokens, genCfg["maxOutputTokens"])
+		require.GreaterOrEqual(t, antigravityTestMaxOutputTokens, 128, "a thinking model needs room to answer")
+	}
+}
+
+func TestAntigravityBuildClaudeTestRequest_UsesPromptAndRoomToAnswer(t *testing.T) {
+	t.Parallel()
+
+	svc := &AntigravityGatewayService{}
+	raw, err := svc.buildClaudeTestRequest("proj-123", "claude-sonnet-4-6", "hello there")
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "hello there")
+	require.NotContains(t, string(raw), `"text":"."`)
+
+	raw, err = svc.buildClaudeTestRequest("proj-123", "claude-sonnet-4-6", "")
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"hi"`)
+}

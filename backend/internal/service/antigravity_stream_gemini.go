@@ -32,6 +32,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 	var firstTokenMs *int
 	finished := make(map[int]bool)
 	endMarker := false
+	needsEventSeparator := false
 	result := func(incomplete bool) *antigravityStreamResult {
 		return &antigravityStreamResult{
 			usage: usage, firstTokenMs: firstTokenMs,
@@ -52,7 +53,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 		MarkResponseCommitted(c)
 		return partial, err
 	}
-	lines, stop, _ := s.startAntigravityCompatScanner(resp.Body)
+	lines, stop, _, queueBudget := s.startAntigravityCompatScanner(resp.Body)
 	defer stop()
 	timeout := s.antigravityCompatStreamTimeout()
 	timer, timeoutCh := newAntigravityCompatTimer(timeout)
@@ -66,6 +67,9 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 	for {
 		select {
 		case event, open := <-lines:
+			if open {
+				queueBudget.release(len(event.line))
+			}
 			if !open {
 				if len(finished) == 0 {
 					return fail(io.ErrUnexpectedEOF, "upstream stream ended without finishReason")
@@ -86,12 +90,23 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 			resetAntigravityCompatTimer(timer, timeout)
 			s.observeAntigravityGeminiSSELine(c, event.line)
 			line := strings.TrimRight(event.line, "\r\n")
-			if !strings.HasPrefix(line, "data:") {
-				if line != "" {
-					writer.WriteLine(line)
+			if line == "" {
+				// 只为透传帧补回结束空行；重写的 data 帧已自带空行，重复空行会破坏 go-genai 的切帧。
+				if needsEventSeparator {
+					writer.Write(sseSingleLFBytes)
+					needsEventSeparator = false
 				}
 				continue
 			}
+			if !strings.HasPrefix(line, "data:") {
+				// 透传上游非 data 帧（含 SSE 注释）；go-genai / python-genai 收到注释会中断流，对它们丢弃注释。
+				if !strings.HasPrefix(line, ":") || !downstreamRejectsSSEComments(c) {
+					writer.WriteLine(line)
+					needsEventSeparator = true
+				}
+				continue
+			}
+			needsEventSeparator = false
 			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 			if payload == "" {
 				continue
@@ -180,7 +195,7 @@ func extractGeminiUsageFromFrame(frame gjson.Result) *ClaudeUsage {
 		})
 	}
 	return &ClaudeUsage{
-		InputTokens:          prompt - cached,
+		InputTokens:          max(prompt-cached, 0), // prompt 被拦截时可能只报缓存命中，差值下限为 0
 		OutputTokens:         cand + thoughts,
 		CacheReadInputTokens: cached,
 		ImageOutputTokens:    imageTokens,

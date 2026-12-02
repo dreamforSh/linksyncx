@@ -12,10 +12,13 @@ import (
 // resets_at 可能是 Unix 秒也可能是 ISO 时间串（Claude Code 两种都接受）。
 type claudeUsageLimit struct {
 	Kind  string `json:"kind"`
+	Group string `json:"group"`
 	Scope *struct {
 		Model *struct {
 			DisplayName string `json:"display_name"`
 		} `json:"model"`
+		// Surface 非空表示额度只作用于某个客户端界面（如 Claude Code），不代表账号级周额度。
+		Surface json.RawMessage `json:"surface"`
 	} `json:"scope"`
 	Percent  json.RawMessage `json:"percent"`
 	ResetsAt json.RawMessage `json:"resets_at"`
@@ -43,16 +46,24 @@ func claudeFableUsageFromLimits(raw json.RawMessage, now time.Time) *UsageProgre
 		if !strings.Contains(strings.ToLower(limit.Scope.Model.DisplayName), "fable") {
 			continue
 		}
+		// 只投影无 surface 限定的周额度：group 缺省视为 weekly，其它分组（daily 等）跳过。
+		if group := strings.TrimSpace(limit.Group); group != "" && !strings.EqualFold(group, "weekly") {
+			continue
+		}
+		if !isJSONNullOrEmpty(limit.Scope.Surface) {
+			continue
+		}
 		percent, ok := jsonNumber(limit.Percent)
+		if !ok || percent < 0 {
+			continue
+		}
+		resetAt, ok := parseClaudeTimestamp(limit.ResetsAt)
 		if !ok {
 			continue
 		}
-		progress := &UsageProgress{Utilization: percent}
-		if resetAt, ok := parseClaudeTimestamp(limit.ResetsAt); ok {
-			progress.ResetsAt = &resetAt
-			if remaining := int(resetAt.Sub(now).Seconds()); remaining > 0 {
-				progress.RemainingSeconds = remaining
-			}
+		progress := &UsageProgress{Utilization: percent, ResetsAt: &resetAt}
+		if remaining := int(resetAt.Sub(now).Seconds()); remaining > 0 {
+			progress.RemainingSeconds = remaining
 		}
 		if best == nil || progress.Utilization > best.Utilization {
 			best = progress

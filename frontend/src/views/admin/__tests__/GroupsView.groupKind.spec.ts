@@ -267,6 +267,7 @@ describe('GroupsView group kinds', () => {
     expect(createGroup).toHaveBeenCalledWith({
       name: 'acme',
       description: '',
+      i18n: {},
       platform: 'anthropic',
       kind: 'managed',
       category: 'enterprise',

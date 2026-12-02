@@ -94,7 +94,7 @@ func newAuditDriftRouter() (*gin.Engine, func(method, path string) string) {
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, nil, nil, nil)
 	routes.RegisterUserRoutes(v1, h, jwtAuth, auditLog, nil, nil)
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUp, nil, nil)
-	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, nil, nil)
+	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, nil, nil, nil)
 
 	probe := func(method, path string) (key string) {
 		hit = ""

@@ -11,6 +11,9 @@ overrides:
   dompurify@<3.4.17: '>=3.4.17'
   glob@>=9.0.0 <14.0.2: ^14.0.3
   minimatch@>=9.0.0 <11.0.1: ^11.0.3
+  source-map-js@<1.2.2: '>=1.2.2'
+  follow-redirects@<1.16.2: '>=1.16.2'
+  decode-uri-component@<0.5.1: '>=0.5.1'
 
 importers:
 

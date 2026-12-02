@@ -70,8 +70,8 @@ describe('PlatformTypeBadge Claude plan tiers', () => {
 
   it('shows unknown plans verbatim and leaves other platforms alone', () => {
     expect(mountPlan('anthropic', 'student').text()).toContain('student')
-    // ChatGPT 的 pro 仍是 Pro 20x，Claude 的档位名不会串到 OpenAI
-    expect(mountPlan('openai', 'pro').text()).toContain('Pro 20x')
+    // ChatGPT 的 pro 显示为 Pro 200，Claude 的档位名不会串到 OpenAI
+    expect(mountPlan('openai', 'pro').text()).toContain('Pro 200')
     expect(mountPlan('openai', 'max_20x').text()).not.toContain('Max 20x')
   })
 

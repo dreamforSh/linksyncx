@@ -52,13 +52,35 @@ func getWebSearchManager() *websearch.Manager {
 // Judgment chain: manager exists → only web_search tool → global enabled → account/channel enabled.
 // Account-level mode: "enabled" (force on), "disabled" (force off), "default" (follow channel).
 func (s *GatewayService) shouldEmulateWebSearchView(ctx context.Context, account *Account, groupID *int64, view *jsonBodyView) bool {
-	if getWebSearchManager() == nil {
+	return shouldEmulateWebSearchViewFor(ctx, s.settingService, s.channelService, account, groupID, view)
+}
+
+// shouldEmulateWebSearchFor is shared by the Anthropic gateway and the OpenAI
+// gateway's /v1/messages path.
+func shouldEmulateWebSearchFor(
+	ctx context.Context, settingService *SettingService, channelService *ChannelService,
+	account *Account, groupID *int64, body []byte,
+) bool {
+	return shouldEmulateWebSearchViewFor(ctx, settingService, channelService, account, groupID, newJSONBodyView(body, nil))
+}
+
+// shouldEmulateWebSearchViewFor 是 shouldEmulateWebSearchFor 作用于 jsonBodyView 的版本。
+func shouldEmulateWebSearchViewFor(
+	ctx context.Context, settingService *SettingService, channelService *ChannelService,
+	account *Account, groupID *int64, view *jsonBodyView,
+) bool {
+	if getWebSearchManager() == nil || account == nil || settingService == nil {
+		return false
+	}
+	// OpenAI OAuth/setup-token accounts retain native search regardless of
+	// channel configuration. Only API key accounts opt into emulation.
+	if account.Platform == PlatformOpenAI && account.Type != AccountTypeAPIKey {
 		return false
 	}
 	if !isOnlyWebSearchToolInView(view) {
 		return false
 	}
-	if !s.settingService.IsWebSearchEmulationEnabled(ctx) {
+	if !settingService.IsWebSearchEmulationEnabled(ctx) {
 		return false
 	}
 
@@ -69,10 +91,10 @@ func (s *GatewayService) shouldEmulateWebSearchView(ctx context.Context, account
 	case WebSearchModeDisabled:
 		return false
 	default: // "default" → follow channel config
-		if groupID == nil || s.channelService == nil {
+		if groupID == nil || channelService == nil {
 			return false
 		}
-		ch, err := s.channelService.GetChannelForGroup(ctx, *groupID)
+		ch, err := channelService.GetChannelForGroup(ctx, *groupID)
 		if err != nil || ch == nil {
 			return false
 		}
@@ -86,11 +108,10 @@ func isOnlyWebSearchToolInView(view *jsonBodyView) bool {
 	if !tools.IsArray() {
 		return false
 	}
-	arr := tools.Array()
-	if len(arr) != 1 {
+	if !tools.Get("0").Exists() || tools.Get("1").Exists() {
 		return false
 	}
-	return isWebSearchToolJSON(arr[0])
+	return isWebSearchToolJSON(tools.Get("0"))
 }
 
 func isWebSearchToolJSON(tool gjson.Result) bool {
@@ -111,12 +132,14 @@ func extractSearchQueryFromBody(body []byte) string {
 	if !messages.IsArray() {
 		return ""
 	}
-	arr := messages.Array()
-	if len(arr) == 0 {
-		return ""
-	}
-	lastMsg := arr[len(arr)-1]
-	if lastMsg.Get("role").String() != "user" {
+	var lastMsg gjson.Result
+	found := false
+	messages.ForEach(func(_, msg gjson.Result) bool {
+		lastMsg = msg
+		found = true
+		return true
+	})
+	if !found || lastMsg.Get("role").String() != "user" {
 		return ""
 	}
 	return extractWebSearchTextFromContent(lastMsg.Get("content"))
@@ -127,13 +150,17 @@ func extractWebSearchTextFromContent(content gjson.Result) string {
 		return content.String()
 	}
 	if content.IsArray() {
-		for _, block := range content.Array() {
+		var result string
+		content.ForEach(func(_, block gjson.Result) bool {
 			if block.Get("type").String() == "text" {
 				if text := block.Get("text").String(); text != "" {
-					return text
+					result = text
+					return false
 				}
 			}
-		}
+			return true
+		})
+		return result
 	}
 	return ""
 }
@@ -143,8 +170,6 @@ func extractWebSearchTextFromContent(content gjson.Result) string {
 func (s *GatewayService) handleWebSearchEmulation(
 	ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest,
 ) (*ForwardResult, error) {
-	startTime := time.Now()
-
 	// 先查代理绑定（fail-closed）：这个分支在 Forward 的“先查代理绑定”之前就返回，搜索请求
 	// 同样经账号代理出站。绑定失效（关系缺失 / URL 无效）按传输层故障转成 AccountUnavailable 的
 	// failover 换号；原样返回 ErrAccountProxyUnavailable 会被 handler 当终态错误，请求直接判死。
@@ -157,8 +182,36 @@ func (s *GatewayService) handleWebSearchEmulation(
 	if parsed.OnUpstreamAccepted != nil {
 		parsed.OnUpstreamAccepted()
 	}
+	return writeEmulatedWebSearchViaProxy(ctx, c, account, proxyURL, parsed.Body.Bytes(), parsed.Model, parsed.Stream)
+}
 
-	query := extractSearchQueryFromBody(parsed.Body.Bytes())
+// writeEmulatedWebSearch 是 OpenAI 网关 /v1/messages 路径的入口：先按账号代理绑定解析出站
+// 代理（fail-closed，绝不回退直连），绑定失效时返回与 handleUpstreamTransportError 相同形态的
+// AccountUnavailable failover，由调用方换号。
+func writeEmulatedWebSearch(
+	ctx context.Context, c *gin.Context, account *Account, body []byte, model string, stream bool,
+) (*ForwardResult, error) {
+	proxyURL, proxyErr := resolveAccountProxyURL(account)
+	if proxyErr != nil {
+		return nil, &UpstreamFailoverError{
+			StatusCode:              http.StatusBadGateway,
+			ResponseBody:            gatewayTransportFailoverBody,
+			AccountUnavailable:      true,
+			ProxyBindingUnavailable: true,
+		}
+	}
+	return writeEmulatedWebSearchViaProxy(ctx, c, account, proxyURL, body, model, stream)
+}
+
+// writeEmulatedWebSearchViaProxy runs the search for the last user message and writes
+// an Anthropic Messages response (SSE when stream is true). proxyURL 必须由调用方
+// 按 fail-closed 规则解析好。
+func writeEmulatedWebSearchViaProxy(
+	ctx context.Context, c *gin.Context, account *Account, proxyURL string, body []byte, model string, stream bool,
+) (*ForwardResult, error) {
+	startTime := time.Now()
+
+	query := extractSearchQueryFromBody(body)
 	if query == "" {
 		return nil, fmt.Errorf("web search emulation: no query found in messages")
 	}
@@ -181,12 +234,11 @@ func (s *GatewayService) handleWebSearchEmulation(
 	slog.Info("web search emulation: search completed",
 		"provider", providerName, "results_count", len(resp.Results))
 
-	model := parsed.Model
 	if model == "" {
 		model = defaultWebSearchModel
 	}
 
-	if parsed.Stream {
+	if stream {
 		return writeWebSearchStreamResponse(c, query, resp, model, startTime)
 	}
 	return writeWebSearchNonStreamResponse(c, query, resp, model, startTime)

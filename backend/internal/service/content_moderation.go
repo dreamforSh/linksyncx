@@ -56,6 +56,7 @@ const (
 	ContentModerationProtocolOpenAIChat        = "openai_chat_completions"
 	ContentModerationProtocolGemini            = "gemini"
 	ContentModerationProtocolOpenAIImages      = "openai_images"
+	ContentModerationProtocolTypeSafeSystemOne = "typesafe_systemone"
 
 	defaultContentModerationBaseURL   = "https://api.openai.com"
 	defaultContentModerationModel     = "omni-moderation-latest"
@@ -316,18 +317,19 @@ type ContentModerationModelFilter struct {
 }
 
 type ContentModerationCheckInput struct {
-	RequestID  string
-	UserID     int64
-	UserEmail  string
-	APIKeyID   int64
-	APIKeyName string
-	GroupID    *int64
-	GroupName  string
-	Endpoint   string
-	Provider   string
-	Model      string
-	Protocol   string
-	Body       []byte
+	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
+	RequestID          string
+	UserID             int64
+	UserEmail          string
+	APIKeyID           int64
+	APIKeyName         string
+	GroupID            *int64
+	GroupName          string
+	Endpoint           string
+	Provider           string
+	Model              string
+	Protocol           string
+	Body               []byte
 }
 
 type ContentModerationInput struct {
@@ -519,7 +521,10 @@ type ContentModerationService struct {
 	emailService             *EmailService
 	httpClient               *http.Client
 	moderationProxyCache     atomic.Pointer[moderationProxyURLCacheEntry]
+	asyncQueueMu             sync.RWMutex
 	asyncQueue               chan contentModerationTask
+	asyncWake                chan struct{}
+	asyncQueueLazy           bool
 	workerCount              int
 	apiKeyCursor             atomic.Uint64
 	asyncActive              atomic.Int64
@@ -542,9 +547,15 @@ type ContentModerationService struct {
 	runtimeRefreshRetryAt    atomic.Int64
 	keyHealthMu              sync.Mutex
 	keyHealth                map[string]*contentModerationKeyHealth
+	// stopCh is closed by Stop; workers tracks the goroutines started by
+	// NewContentModerationService so Stop can wait for them to exit.
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	workers  sync.WaitGroup
 }
 
 type contentModerationRuntimeSnapshot struct {
+	allowlistedUsers   map[int64]struct{}
 	riskControlEnabled bool
 	config             *ContentModerationConfig
 	keywordMatcher     *contentModerationKeywordMatcher
@@ -602,16 +613,69 @@ func NewContentModerationService(
 		emailService:         emailService,
 		httpClient:           servertiming.InstrumentClient(nil),
 		workerCount:          maxContentModerationWorkerCount,
-		asyncQueue:           make(chan contentModerationTask, maxContentModerationQueueSize),
+		asyncQueueLazy:       true,
+		asyncWake:            make(chan struct{}),
 		keyHealth:            make(map[string]*contentModerationKeyHealth),
+		stopCh:               make(chan struct{}),
 	}
 	if settingRepo != nil && repo != nil {
+		svc.workers.Add(svc.workerCount + 1)
 		for i := 0; i < svc.workerCount; i++ {
-			go svc.worker(i)
+			go func(id int) {
+				defer svc.workers.Done()
+				svc.worker(id)
+			}(i)
 		}
-		go svc.cleanupWorker()
+		go func() {
+			defer svc.workers.Done()
+			svc.cleanupWorker()
+		}()
 	}
 	return svc
+}
+
+// Stop stops the background goroutines started by NewContentModerationService
+// and waits for them to exit, then waits for an in-flight runtime snapshot
+// refresh. A worker finishes the task it is processing before it exits.
+// Refreshes that callers trigger after Stop still run; calling Stop again
+// waits for them. Stop is safe to call more than once and on a service that
+// started no goroutines.
+func (s *ContentModerationService) Stop() {
+	if s == nil {
+		return
+	}
+	if s.stopCh != nil {
+		s.stopOnce.Do(func() { close(s.stopCh) })
+		s.workers.Wait()
+	}
+	s.waitRuntimeRefresh()
+}
+
+// waitRuntimeRefresh waits for an in-flight runtime snapshot refresh, which
+// holds runtimeRefreshMu until it finishes.
+func (s *ContentModerationService) waitRuntimeRefresh() {
+	s.runtimeRefreshMu.Lock()
+	defer s.runtimeRefreshMu.Unlock()
+}
+
+// stopped reports whether Stop has been called.
+func (s *ContentModerationService) stopped() bool {
+	select {
+	case <-s.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+// sleepUnlessStopped waits for d, returning early when Stop is called.
+func (s *ContentModerationService) sleepUnlessStopped(d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-s.stopCh:
+	case <-timer.C:
+	}
 }
 
 func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModerationConfigView, error) {
@@ -717,7 +781,18 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	if err != nil {
 		return nil, fmt.Errorf("marshal content moderation config: %w", err)
 	}
-	if err := s.settingRepo.Set(ctx, SettingKeyContentModerationConfig, string(raw)); err != nil {
+	var saveErr error
+	if writer, ok := s.settingRepo.(interface {
+		SetContentModerationConfig(context.Context, string, []int64) error
+	}); ok {
+		saveErr = writer.SetContentModerationConfig(ctx, string(raw), cfg.GroupIDs)
+		if errors.Is(saveErr, ErrGroupNotFound) {
+			return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_GROUP", "审计分组不存在")
+		}
+	} else {
+		saveErr = s.settingRepo.Set(ctx, SettingKeyContentModerationConfig, string(raw))
+	}
+	if err := saveErr; err != nil {
 		return nil, fmt.Errorf("save content moderation config: %w", err)
 	}
 	s.replaceRuntimeConfig(cfg, raw)
@@ -807,7 +882,7 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 	return &TestContentModerationAPIKeysResult{Items: items, AuditResult: auditResult, ImageCount: imageCount}, nil
 }
 
-func (s *ContentModerationService) Check(ctx context.Context, input ContentModerationCheckInput) (*ContentModerationDecision, error) {
+func (s *ContentModerationService) Check(ctx context.Context, input ContentModerationCheckInput) (decision *ContentModerationDecision, err error) {
 	allow := &ContentModerationDecision{Allowed: true, Action: ContentModerationActionAllow}
 	if s == nil || s.settingRepo == nil || s.repo == nil {
 		slog.Info("content_moderation.skip_unavailable",
@@ -838,6 +913,15 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"protocol", input.Protocol)
 		return allow, nil
 	}
+	_, input.riskControlLogOnly = runtimeSnapshot.allowlistedUsers[input.UserID]
+	// Keep audit evidence while ensuring all local rejection paths allow trusted users.
+	defer func() {
+		if input.riskControlLogOnly && decision != nil {
+			decision.Allowed, decision.Blocked = true, false
+			decision.Action = ContentModerationActionAllow
+			decision.Message, decision.StatusCode = "", 0
+		}
+	}()
 	cfg := runtimeSnapshot.config
 	inGroupScope := cfg.includesGroup(input.GroupID)
 	inModelScope := cfg.includesModel(input.Model)
@@ -909,7 +993,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		if cfg.KeywordBlockingMode != ContentModerationKeywordModeAPIOnly && len(cfg.BlockedKeywords) > 0 {
 			keywordText := extractContentModerationKeywordText(input.Protocol, input.Body)
 			if keyword, hit := runtimeSnapshot.matchBlockedKeyword(keywordText); hit {
-				s.recordPreBlockSyncMetric(0, ContentModerationActionKeywordBlock)
+				metricAction := ContentModerationActionKeywordBlock
+				if input.riskControlLogOnly {
+					metricAction = ContentModerationActionAllow
+				}
+				s.recordPreBlockSyncMetric(0, metricAction)
 				slog.Info("content_moderation.keyword_block",
 					"user_id", input.UserID,
 					"api_key_id", input.APIKeyID,
@@ -974,7 +1062,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		}
 		if matched {
 			if cfg.Mode == ContentModerationModePreBlock {
-				s.recordPreBlockSyncMetric(0, ContentModerationActionHashBlock)
+				metricAction := ContentModerationActionHashBlock
+				if input.riskControlLogOnly {
+					metricAction = ContentModerationActionAllow
+				}
+				s.recordPreBlockSyncMetric(0, metricAction)
 			}
 			slog.Info("content_moderation.hash_block",
 				"user_id", input.UserID,
@@ -1033,7 +1125,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"group_id", contentModerationLogGroupID(input.GroupID),
 			"endpoint", input.Endpoint,
 			"protocol", input.Protocol,
-			"queue_len", len(s.asyncQueue))
+			"queue_len", len(s.asyncQueueOf()))
 		s.enqueueAsync(input, cfg, content, hashText)
 		return allow, nil
 	}
@@ -1081,7 +1173,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	flagged, highestCategory, highestScore := evaluateModerationScores(result.CategoryScores, cfg.Thresholds)
 	action := ContentModerationActionAllow
 	blocked := false
-	if allowBlock && flagged && cfg.Mode == ContentModerationModePreBlock {
+	if allowBlock && !input.riskControlLogOnly && flagged && cfg.Mode == ContentModerationModePreBlock {
 		action = ContentModerationActionBlock
 		blocked = true
 	}
@@ -1156,17 +1248,133 @@ func (s *ContentModerationService) recordPreBlockSyncMetric(latencyMS int, actio
 	}
 }
 
-func (s *ContentModerationService) enqueueAsync(input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, hashText string) {
-	if s == nil || s.asyncQueue == nil {
+// contentModerationInitialQueueCapacity is the starting depth of the worker
+// queue. The queue grows on demand up to the configured QueueSize, so a service
+// that never sees a burst does not reserve the whole configured depth.
+const contentModerationInitialQueueCapacity = 64
+
+// asyncQueueOf returns the current worker queue without allocating it. Callers
+// that only inspect len/cap (status, logging) use this so reading the queue
+// never forces the backing array into existence.
+func (s *ContentModerationService) asyncQueueOf() chan contentModerationTask {
+	if s == nil {
+		return nil
+	}
+	s.asyncQueueMu.RLock()
+	queue := s.asyncQueue
+	s.asyncQueueMu.RUnlock()
+	return queue
+}
+
+// queueDropThreshold reports how many pending tasks the configuration allows.
+// This is the threshold the enqueue paths have always compared len() against.
+func queueDropThreshold(cfg *ContentModerationConfig) int {
+	threshold := defaultContentModerationQueueSize
+	if cfg != nil && cfg.QueueSize > 0 {
+		threshold = cfg.QueueSize
+	}
+	if threshold > maxContentModerationQueueSize {
+		threshold = maxContentModerationQueueSize
+	}
+	if threshold < 1 {
+		threshold = 1
+	}
+	return threshold
+}
+
+// wakeWorkersLocked broadcasts to every waiting worker that the queue object
+// changed (grown or replaced). Closing the channel wakes all current waiters;
+// a fresh channel is installed for the next round. Callers must hold
+// asyncQueueMu for writing.
+func (s *ContentModerationService) wakeWorkersLocked() {
+	if s.asyncWake == nil {
+		s.asyncWake = make(chan struct{})
 		return
 	}
-	queueSize := defaultContentModerationQueueSize
-	if cfg != nil && cfg.QueueSize > 0 {
-		queueSize = cfg.QueueSize
+	close(s.asyncWake)
+	s.asyncWake = make(chan struct{})
+}
+
+// growAsyncQueueLocked doubles the channel capacity, capped at the configured
+// drop threshold, and moves the pending tasks across. Callers must hold
+// asyncQueueMu for writing.
+func (s *ContentModerationService) growAsyncQueueLocked(threshold int) {
+	current := s.asyncQueue
+	next := cap(current) * 2
+	if next < contentModerationInitialQueueCapacity {
+		next = contentModerationInitialQueueCapacity
 	}
-	if len(s.asyncQueue) >= queueSize {
-		slog.Warn("content_moderation.async_queue_full", "user_id", input.UserID, "endpoint", input.Endpoint, "queue_size", queueSize)
-		s.asyncDropped.Add(1)
+	if next > threshold {
+		next = threshold
+	}
+	if next <= cap(current) {
+		return
+	}
+	grown := make(chan contentModerationTask, next)
+	for {
+		select {
+		case task := <-current:
+			grown <- task
+		default:
+			s.asyncQueue = grown
+			s.wakeWorkersLocked()
+			return
+		}
+	}
+}
+
+// queueDisabled reports whether this service can never accept asynchronous
+// work. A zero-value ContentModerationService has no queue and no lazy flag, so
+// enqueues are ignored exactly as they were before the queue became lazy: no
+// warning, no drop counter.
+func (s *ContentModerationService) queueDisabled() bool {
+	if s == nil {
+		return true
+	}
+	s.asyncQueueMu.RLock()
+	defer s.asyncQueueMu.RUnlock()
+	return s.asyncQueue == nil && !s.asyncQueueLazy
+}
+
+// enqueueTask appends one task when the queue is below the configured threshold.
+// A zero-value ContentModerationService keeps the historical behaviour of
+// silently ignoring enqueues (its channel was never initialised); services built
+// by NewContentModerationService allocate their channel on first use and grow it
+// on demand.
+func (s *ContentModerationService) enqueueTask(cfg *ContentModerationConfig, task contentModerationTask) (bool, int) {
+	if s == nil {
+		return false, 0
+	}
+	threshold := queueDropThreshold(cfg)
+	s.asyncQueueMu.Lock()
+	defer s.asyncQueueMu.Unlock()
+	if s.asyncQueue == nil {
+		if !s.asyncQueueLazy {
+			return false, threshold
+		}
+		initial := contentModerationInitialQueueCapacity
+		if initial > threshold {
+			initial = threshold
+		}
+		s.asyncQueue = make(chan contentModerationTask, initial)
+		s.wakeWorkersLocked()
+	}
+	if len(s.asyncQueue) >= threshold {
+		return false, threshold
+	}
+	if len(s.asyncQueue) >= cap(s.asyncQueue) {
+		s.growAsyncQueueLocked(threshold)
+	}
+	select {
+	case s.asyncQueue <- task:
+		return true, threshold
+	default:
+		return false, threshold
+	}
+}
+
+func (s *ContentModerationService) enqueueAsync(input ContentModerationCheckInput, cfg *ContentModerationConfig, content ContentModerationInput, hashText string) {
+	if s.queueDisabled() {
 		return
 	}
 	task := contentModerationTask{
@@ -1175,33 +1383,20 @@ func (s *ContentModerationService) enqueueAsync(input ContentModerationCheckInpu
 		inputHash:  hashText,
 		enqueuedAt: time.Now(),
 	}
-	select {
-	case s.asyncQueue <- task:
+	accepted, queueSize := s.enqueueTask(cfg, task)
+	if accepted {
 		s.asyncEnqueued.Add(1)
-	default:
-		slog.Warn("content_moderation.async_queue_full", "user_id", input.UserID, "endpoint", input.Endpoint)
-		s.asyncDropped.Add(1)
+		return
 	}
+	slog.Warn("content_moderation.async_queue_full", "user_id", input.UserID, "endpoint", input.Endpoint, "queue_size", queueSize)
+	s.asyncDropped.Add(1)
 }
 
 func (s *ContentModerationService) enqueueRecord(input ContentModerationCheckInput, cfg *ContentModerationConfig, log *ContentModerationLog, inputHash string, recordHash bool, applySideEffects bool) {
-	if s == nil || s.asyncQueue == nil || log == nil {
+	if log == nil || s.queueDisabled() {
 		return
 	}
-	queueSize := defaultContentModerationQueueSize
-	if cfg != nil && cfg.QueueSize > 0 {
-		queueSize = cfg.QueueSize
-	}
-	if len(s.asyncQueue) >= queueSize {
-		slog.Warn("content_moderation.record_queue_full",
-			"user_id", input.UserID,
-			"endpoint", input.Endpoint,
-			"action", log.Action,
-			"queue_size", queueSize)
-		s.asyncDropped.Add(1)
-		return
-	}
-	task := contentModerationTask{
+	accepted, queueSize := s.enqueueTask(cfg, contentModerationTask{
 		input:            input,
 		inputHash:        inputHash,
 		log:              log,
@@ -1209,26 +1404,26 @@ func (s *ContentModerationService) enqueueRecord(input ContentModerationCheckInp
 		recordHash:       recordHash,
 		applySideEffects: applySideEffects,
 		enqueuedAt:       time.Now(),
-	}
-	select {
-	case s.asyncQueue <- task:
+	})
+	if accepted {
 		s.asyncEnqueued.Add(1)
-	default:
-		slog.Warn("content_moderation.record_queue_full",
-			"user_id", input.UserID,
-			"endpoint", input.Endpoint,
-			"action", log.Action)
-		s.asyncDropped.Add(1)
+		return
 	}
+	slog.Warn("content_moderation.record_queue_full",
+		"user_id", input.UserID,
+		"endpoint", input.Endpoint,
+		"action", log.Action,
+		"queue_size", queueSize)
+	s.asyncDropped.Add(1)
 }
 
 func (s *ContentModerationService) worker(id int) {
-	for {
+	for !s.stopped() {
 		ctx, cancel := context.WithTimeout(context.Background(), maxContentModerationTimeoutMS*time.Millisecond+10*time.Second)
 		runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
 		if err != nil || runtimeSnapshot == nil || runtimeSnapshot.config == nil || id >= runtimeSnapshot.config.WorkerCount {
 			cancel()
-			time.Sleep(time.Second)
+			s.sleepUnlessStopped(time.Second)
 			continue
 		}
 		cfg := runtimeSnapshot.config
@@ -1277,21 +1472,54 @@ func (s *ContentModerationService) worker(id int) {
 
 func (s *ContentModerationService) dequeueAsyncTask(ctx context.Context, idleWait time.Duration) (contentModerationTask, bool) {
 	var zero contentModerationTask
-	if s == nil || s.asyncQueue == nil {
+	if s == nil {
 		return zero, false
 	}
 	if idleWait <= 0 {
 		idleWait = time.Second
 	}
-	timer := time.NewTimer(idleWait)
-	defer timer.Stop()
-	select {
-	case task, ok := <-s.asyncQueue:
-		return task, ok
-	case <-ctx.Done():
-		return zero, false
-	case <-timer.C:
-		return zero, false
+	for {
+		timer := time.NewTimer(idleWait)
+		s.asyncQueueMu.RLock()
+		queue := s.asyncQueue
+		wake := s.asyncWake
+		s.asyncQueueMu.RUnlock()
+
+		if queue == nil {
+			// Nothing was enqueued yet. Wait for the first enqueue instead of
+			// spinning; the timer keeps shutdown paths bounded.
+			select {
+			case <-wake:
+				timer.Stop()
+				continue
+			case <-ctx.Done():
+				timer.Stop()
+				return zero, false
+			case <-s.stopCh:
+				timer.Stop()
+				return zero, false
+			case <-timer.C:
+				return zero, false
+			}
+		}
+
+		select {
+		case task, ok := <-queue:
+			timer.Stop()
+			return task, ok
+		case <-wake:
+			// The queue object was created, grown or replaced; re-read it.
+			timer.Stop()
+			continue
+		case <-ctx.Done():
+			timer.Stop()
+			return zero, false
+		case <-s.stopCh:
+			timer.Stop()
+			return zero, false
+		case <-timer.C:
+			return zero, false
+		}
 	}
 }
 
@@ -1396,8 +1624,8 @@ func (s *ContentModerationService) GetStatus(ctx context.Context) (*ContentModer
 		preBlockAvgLatency = s.preBlockLatencyTotalMS.Load() / preBlockChecked
 	}
 	queueLength := 0
-	if s.asyncQueue != nil {
-		queueLength = len(s.asyncQueue)
+	if queue := s.asyncQueueOf(); queue != nil {
+		queueLength = len(queue)
 	}
 	queueUsage := 0.0
 	if cfg.QueueSize > 0 {
@@ -1454,7 +1682,11 @@ func (s *ContentModerationService) cleanupWorker() {
 	timer := time.NewTimer(contentModerationCleanupDelay)
 	defer timer.Stop()
 	for {
-		<-timer.C
+		select {
+		case <-s.stopCh:
+			return
+		case <-timer.C:
+		}
 		s.runCleanupOnce()
 		timer.Reset(contentModerationCleanupInterval)
 	}
@@ -1572,14 +1804,20 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 	values, err := s.settingRepo.GetMultiple(ctx, []string{
 		SettingKeyRiskControlEnabled,
 		SettingKeyContentModerationConfig,
+		SettingKeyCyberPolicyUserAllowlist,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get content moderation runtime settings: %w", err)
+	}
+	allowlistedUsers, err := ParseCyberPolicyUserAllowlist(values[SettingKeyCyberPolicyUserAllowlist])
+	if err != nil {
+		return nil, err
 	}
 	rawConfig := values[SettingKeyContentModerationConfig]
 	configDigest := sha256.Sum256([]byte(rawConfig))
 	if current := s.runtimeSnapshot.Load(); current != nil && current.configDigest == configDigest {
 		snapshot := &contentModerationRuntimeSnapshot{
+			allowlistedUsers:   allowlistedUsers,
 			riskControlEnabled: values[SettingKeyRiskControlEnabled] == "true",
 			config:             current.config,
 			keywordMatcher:     current.keywordMatcher,
@@ -1596,6 +1834,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 	}
 	cfg = cfg.effectiveEngine(cfg.Engine)
 	snapshot := &contentModerationRuntimeSnapshot{
+		allowlistedUsers:   allowlistedUsers,
 		riskControlEnabled: values[SettingKeyRiskControlEnabled] == "true",
 		config:             cfg,
 		keywordMatcher:     newContentModerationKeywordMatcher(cfg.BlockedKeywords),
@@ -1628,6 +1867,7 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 		return
 	}
 	s.runtimeSnapshot.Store(&contentModerationRuntimeSnapshot{
+		allowlistedUsers:   current.allowlistedUsers,
 		riskControlEnabled: current.riskControlEnabled,
 		config:             config,
 		keywordMatcher:     keywordMatcher,
@@ -1874,6 +2114,11 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 	if input.APIKeyID > 0 {
 		apiKeyID = &input.APIKeyID
 	}
+	mode := cfg.Mode
+	if input.riskControlLogOnly {
+		mode = ContentModerationModeRiskControlLogOnly
+		action = ContentModerationActionAllow
+	}
 	return &ContentModerationLog{
 		RequestID:         input.RequestID,
 		UserID:            userID,
@@ -1885,7 +2130,7 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		Endpoint:          input.Endpoint,
 		Provider:          input.Provider,
 		Model:             input.Model,
-		Mode:              cfg.Mode,
+		Mode:              mode,
 		Action:            action,
 		Flagged:           flagged,
 		HighestCategory:   highestCategory,
@@ -1902,6 +2147,9 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 func (s *ContentModerationService) persistContentModerationLog(ctx context.Context, cfg *ContentModerationConfig, log *ContentModerationLog, hashText string, recordHash bool, applySideEffects bool) {
 	if s == nil || log == nil {
 		return
+	}
+	if log.Mode == ContentModerationModeRiskControlLogOnly {
+		recordHash, applySideEffects = false, false
 	}
 	if recordHash && s.hashCache != nil {
 		if err := s.hashCache.RecordFlaggedInputHash(ctx, hashText); err != nil {
@@ -2990,6 +3238,7 @@ func maskSecretTail(secret string) string {
 
 // CyberPolicyRecordInput 是一次 cyber_policy 硬阻断的风控记录入参。
 type CyberPolicyRecordInput struct {
+	LogOnly         bool // Trusted platform user: retain evidence without penalties or notifications.
 	RequestID       string
 	UserID          int64
 	UserEmail       string
@@ -3064,7 +3313,10 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 	// 开关开时 cyber_policy 不参与封号计数：当次不判定（此处跳过），
 	// 历史行由 CountFlaggedByUserSince 的 excludeCyberPolicy 排除。
 	autoBanned := false
-	if !cfg.CyberPolicyExcludeFromBanCount {
+	if in.LogOnly {
+		log.Mode = ContentModerationModeCyberLogOnly
+	}
+	if !in.LogOnly && !cfg.CyberPolicyExcludeFromBanCount {
 		autoBanned = s.applyFlaggedAccountSideEffects(ctx, cfg, log)
 	}
 	log.EmailSent = false
@@ -3074,7 +3326,7 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		slog.Warn("content_moderation.cyber_create_log_failed", "user_id", in.UserID, "error", err)
 	}
 	emailSent := false
-	if s.emailService != nil && strings.TrimSpace(log.UserEmail) != "" {
+	if !in.LogOnly && s.emailService != nil && strings.TrimSpace(log.UserEmail) != "" {
 		if err := s.sendCyberPolicyEmail(ctx, log); err != nil {
 			slog.Warn("content_moderation.cyber_email_failed", "user_id", in.UserID, "error", err)
 		} else {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
@@ -147,6 +148,30 @@ func IsAntigravityAccountSwitchError(err error) (*AntigravityAccountSwitchError,
 		return switchErr, true
 	}
 	return nil, false
+}
+
+// antigravityRetrySwitchToFailover 把二次重试（签名/预算修正等）中收到的账号切换信号
+// 转为 UpstreamFailoverError，让 Handler 切换账号；不是切换信号时返回 nil。
+// 与 Gemini 路径对二次重试切换信号的处理一致。
+func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr error) *UpstreamFailoverError {
+	switchErr, ok := IsAntigravityAccountSwitchError(retryErr)
+	if !ok {
+		return nil
+	}
+	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		ProxyID:            opsUpstreamProxyID(account),
+		ProxyName:          opsUpstreamProxyName(account),
+		Platform:           account.Platform,
+		AccountID:          account.ID,
+		AccountName:        account.Name,
+		UpstreamStatusCode: http.StatusServiceUnavailable,
+		Kind:               "failover",
+		Message:            sanitizeUpstreamErrorMessage(retryErr.Error()),
+	})
+	return &UpstreamFailoverError{
+		StatusCode:        http.StatusServiceUnavailable,
+		ForceCacheBilling: switchErr.IsStickySession,
+	}
 }
 
 // PromptTooLongError 表示上游明确返回 prompt too long
@@ -438,6 +463,12 @@ type TestConnectionResult struct {
 	MappedModel string                // 实际使用的模型
 }
 
+// shouldUseAntigravityGeminiTestRequest 按映射后的上游模型决定测试请求格式：
+// 别名映射到 Gemini 走 Gemini 原生格式，Gemini 风格别名映射到 Claude 走 Claude 格式。
+func shouldUseAntigravityGeminiTestRequest(_, mappedModel string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mappedModel)), "gemini-")
+}
+
 // TestConnection 测试 Antigravity 账号连接。
 // 复用 antigravityRetryLoop 的完整重试 / credits overages / 智能重试逻辑，
 // 与真实调度行为一致。差异：不做账号切换（测试指定账号）、不记录 ops 错误。
@@ -479,7 +510,7 @@ func (s *AntigravityGatewayService) TestConnectionWithOptions(ctx context.Contex
 
 	// 构建请求体
 	var requestBody []byte
-	if isAntigravityGeminiModel(modelID) || isAntigravityGeminiModel(mappedModel) {
+	if shouldUseAntigravityGeminiTestRequest(modelID, mappedModel) {
 		requestBody, err = s.buildGeminiTestRequestWithThinking(projectID, modelID, mappedModel, prompt, thinkingLevel)
 	} else {
 		requestBody, err = s.buildClaudeTestRequest(projectID, mappedModel, prompt)
@@ -588,10 +619,7 @@ func (s *AntigravityGatewayService) buildGeminiTestRequestWithThinking(projectID
 		return s.wrapV1InternalRequest(projectID, mappedModel, payloadBytes)
 	}
 
-	textPrompt := strings.TrimSpace(prompt)
-	if textPrompt == "" {
-		textPrompt = defaultGeminiTextTestPrompt
-	}
+	textPrompt := antigravityTestPrompt(prompt)
 	maxOut := antigravityTestMaxOutputTokens
 	genCfg := map[string]any{
 		"maxOutputTokens": maxOut,
@@ -632,26 +660,30 @@ func (s *AntigravityGatewayService) buildGeminiTestRequestWithThinking(projectID
 		// thinking 模型会把输出额度先花在思考上，maxOutputTokens=1 时拿不到任何
 		// 可见文本，测试弹窗只剩“测试成功”；给足一次短回复的空间。
 		"generationConfig": genCfg,
+		"toolConfig": map[string]any{
+			"functionCallingConfig": map[string]any{
+				"mode": "VALIDATED",
+			},
+		},
 	}
 	payloadBytes, _ := json.Marshal(payload)
 	return s.wrapV1InternalRequest(projectID, mappedModel, payloadBytes)
 }
 
 // buildClaudeTestRequest 构建 Claude 格式测试请求并转换为 Gemini 格式
-// prompt 为空时退回最小输入 "."；MaxTokens 给足一次短回复的空间，
+// 与其他平台一致：发送管理员输入的提示词（默认 "hi"）；MaxTokens 给足一次短回复的空间，
 // 否则 thinking 模型 1 个 token 全耗在思考上，测试结果没有可见输出。
 func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedModel, prompt string) ([]byte, error) {
-	textPrompt := strings.TrimSpace(prompt)
-	if textPrompt == "" {
-		textPrompt = "."
+	content, err := json.Marshal(antigravityTestPrompt(prompt))
+	if err != nil {
+		return nil, err
 	}
-	promptJSON, _ := json.Marshal(textPrompt)
 	claudeReq := &antigravity.ClaudeRequest{
 		Model: mappedModel,
 		Messages: []antigravity.ClaudeMessage{
 			{
 				Role:    "user",
-				Content: json.RawMessage(promptJSON),
+				Content: json.RawMessage(content),
 			},
 		},
 		MaxTokens: antigravityTestMaxOutputTokens,
@@ -662,6 +694,9 @@ func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedMode
 
 func (s *AntigravityGatewayService) getClaudeTransformOptions(ctx context.Context) antigravity.TransformOptions {
 	opts := antigravity.DefaultTransformOptions()
+	if group, ok := ctx.Value(ctxkey.Group).(*Group); ok && group != nil {
+		opts.EnableMCPXML = group.MCPXMLInject
+	}
 	if s.settingService == nil {
 		return opts
 	}
@@ -720,6 +755,14 @@ const antigravityTestMaxOutputTokens = 512
 // antigravityThinkingTestMaxOutputTokens 为启用 thinking 的 Gemini 4 / 思考变体模型预留更高上限，
 // 避免思考过程耗尽 512 token 导致正文为空。
 const antigravityThinkingTestMaxOutputTokens = 2048
+
+// antigravityTestPrompt 返回管理员输入的测试提示词，为空时与其他平台一样用默认提示词（"hi"）。
+func antigravityTestPrompt(prompt string) string {
+	if trimmed := strings.TrimSpace(prompt); trimmed != "" {
+		return trimmed
+	}
+	return defaultGeminiTextTestPrompt
+}
 
 // extractTestPartsFromSSEResponse 从 SSE 流式响应中分别提取正文、思考过程（thought=true）与图片。
 func extractTestPartsFromSSEResponse(respBody []byte) (string, string, []TestConnectionImage) {
@@ -811,16 +854,27 @@ func injectIdentityPatchToGeminiMap(request map[string]any) {
 	if request == nil {
 		return
 	}
+	// 先中和客户端自带的过时身份声明，再检查是否已包含 Antigravity 身份提示词。
+	identityFound := false
 	if sysInst, ok := request["systemInstruction"].(map[string]any); ok {
 		if parts, ok := sysInst["parts"].([]any); ok {
 			for _, part := range parts {
 				if partMap, ok := part.(map[string]any); ok {
-					if text, ok := partMap["text"].(string); ok && strings.Contains(text, "You are Antigravity") {
-						return
+					if text, ok := partMap["text"].(string); ok {
+						neutral := antigravity.NeutralizeSystemIdentity(text)
+						if neutral != text {
+							partMap["text"] = neutral
+						}
+						if strings.Contains(neutral, "You are Antigravity") {
+							identityFound = true
+						}
 					}
 				}
 			}
 		}
+	}
+	if identityFound {
+		return
 	}
 
 	newPart := map[string]any{"text": antigravity.GetDefaultIdentityPatch()}
@@ -840,16 +894,17 @@ func injectIdentityPatchToGeminiMap(request map[string]any) {
 	}
 }
 
-// cleanGeminiRequestMap 原地清理 Gemini 请求 map 中的工具 Schema。
+// cleanGeminiRequestMap 原地清理 Gemini 请求 map 中的工具 Schema 与结构化输出 Schema。
 func cleanGeminiRequestMap(payload map[string]any) bool {
 	if payload == nil {
 		return false
 	}
+	// 结构化输出：Antigravity 静默忽略 responseJsonSchema，改写为 responseSchema。
+	modified := normalizeGeminiResponseSchema(payload)
 	tools, ok := payload["tools"].([]any)
 	if !ok || len(tools) == 0 {
-		return false
+		return modified
 	}
-	modified := false
 	for _, t := range tools {
 		toolMap, ok := t.(map[string]any)
 		if !ok {

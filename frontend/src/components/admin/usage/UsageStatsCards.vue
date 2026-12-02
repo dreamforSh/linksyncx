@@ -25,47 +25,44 @@
         <span aria-hidden="true">/</span>
         <span>{{ t('usage.out') }}: <span class="tabular-nums text-gray-700 dark:text-gray-300">{{ formatCompact(stats?.total_output_tokens || 0) }}</span></span>
         <span aria-hidden="true">/</span>
-        <span class="group relative inline-flex cursor-help items-center gap-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50" tabindex="0">
-          <span>{{ cacheLabel() }}: {{ formatCompact(stats?.total_cache_tokens || 0) }}</span>
-          <svg
-            class="h-3.5 w-3.5 text-gray-400"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <!-- 用 hidden 而非 opacity-0：隐藏时不占布局，避免窄屏出现横向滚动 -->
-          <span
-            class="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-60 -translate-x-1/2 rounded-lg border border-gray-200 bg-white p-3 text-left text-xs text-gray-700 shadow-lg group-hover:block group-focus:block dark:border-dark-600 dark:bg-dark-800 dark:text-dark-200"
-          >
-            <span class="mb-2 block font-medium text-gray-900 dark:text-white">
-              {{ cacheDetailLabel() }}
+        <HelpTooltip width-class="w-60">
+          <template #trigger>
+            <span class="inline-flex cursor-help items-center gap-0.5">
+              <span>{{ cacheLabel() }}: {{ formatCompact(stats?.total_cache_tokens || 0) }}</span>
+              <svg
+                class="h-3.5 w-3.5 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
             </span>
-            <span class="flex items-center justify-between gap-3">
-              <span>{{ t('usage.cacheCreationTokensLabel') }}</span>
-              <span class="tabular-nums">
-                {{ formatTokens(stats?.total_cache_creation_tokens || 0) }}
-              </span>
-            </span>
-            <span class="mt-1 flex items-center justify-between gap-3">
-              <span>{{ t('usage.cacheReadTokensLabel') }}</span>
-              <span class="tabular-nums">
-                {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
-              </span>
-            </span>
-            <span class="mt-2 flex items-center justify-between gap-3 border-t border-gray-100 pt-2 dark:border-dark-700">
-              <span>{{ t('admin.dashboard.trend.cacheHitRate') }}</span>
-              <span data-testid="usage-cache-hit-rate" :title="cacheHitRateText === '—' ? t('usage.rawUsageUnknown') : t('usage.rawTokens')" class="font-medium tabular-nums text-gray-900 dark:text-white">{{ cacheHitRateText }}</span>
+          </template>
+          <span class="mb-2 block font-medium">{{ cacheDetailLabel() }}</span>
+          <span class="flex items-center justify-between gap-3 text-gray-300">
+            <span>{{ t('usage.cacheCreationTokensLabel') }}</span>
+            <span class="tabular-nums">
+              {{ formatTokens(stats?.total_cache_creation_tokens || 0) }}
             </span>
           </span>
-        </span>
+          <span class="mt-1 flex items-center justify-between gap-3 text-gray-300">
+            <span>{{ t('usage.cacheReadTokensLabel') }}</span>
+            <span class="tabular-nums">
+              {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
+            </span>
+          </span>
+          <span class="mt-2 flex items-center justify-between gap-3 border-t border-white/10 pt-2 text-gray-300">
+            <span>{{ t('admin.dashboard.trend.cacheHitRate') }}</span>
+            <span data-testid="usage-cache-hit-rate" :title="cacheHitRateText === '—' ? t('usage.rawUsageUnknown') : t('usage.rawTokens')" class="font-medium tabular-nums text-white">{{ cacheHitRateText }}</span>
+          </span>
+        </HelpTooltip>
       </span>
     </StatTile>
 
@@ -103,6 +100,7 @@ import { useI18n } from 'vue-i18n'
 import type { AdminUsageStatsResponse } from '@/api/admin/usage'
 import type { TrendDataPoint, UsageStatsResponse } from '@/types'
 import StatTile from '@/components/common/StatTile.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import { formatCompact, formatUSD, formatPercent, rawCacheHitRatio } from '@/components/charts/chartTheme'
 
 const props = withDefaults(defineProps<{

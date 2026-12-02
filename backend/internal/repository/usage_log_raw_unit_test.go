@@ -34,7 +34,16 @@ func TestUsageLogRawUsageRoundTrip(t *testing.T) {
 			}
 			prepared := prepareUsageLogInsert(log)
 			require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-			for i := 62; i < 67; i++ {
+			// Insert args follow usageLogSelectColumns without the leading id; the
+			// five nullable raw/compensation integers start at raw_input_tokens.
+			rawStart := -1
+			for i, col := range strings.Split(usageLogSelectColumns, ", ") {
+				if col == "raw_input_tokens" {
+					rawStart = i - 1
+				}
+			}
+			require.Positive(t, rawStart)
+			for i := rawStart; i < rawStart+5; i++ {
 				value, ok := prepared.args[i].(sql.NullInt64)
 				require.True(t, ok)
 				require.Equal(t, known, value.Valid)

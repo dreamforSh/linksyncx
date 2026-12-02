@@ -56,6 +56,7 @@ type StreamingProcessor struct {
 	outputTokens      int
 	cacheReadTokens   int
 	imageOutputTokens int
+	hasContent        bool
 }
 
 // NewStreamingProcessor 创建流式响应处理器
@@ -112,7 +113,8 @@ func (p *StreamingProcessor) ProcessLineEvents(line string) []apicompat.Anthropi
 	if v1Resp != nil && v1Resp.Response.UsageMetadata != nil {
 		metadata := v1Resp.Response.UsageMetadata
 		cached := metadata.CachedContentTokenCount
-		p.inputTokens = metadata.PromptTokenCount - cached
+		// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
+		p.inputTokens = max(metadata.PromptTokenCount-cached, 0)
 		p.outputTokens = metadata.CandidatesTokenCount + metadata.ThoughtsTokenCount
 		p.cacheReadTokens = cached
 		p.imageOutputTokens = metadata.ImageOutputTokens()
@@ -204,6 +206,12 @@ func (p *StreamingProcessor) MessageStartSent() bool {
 	return p.messageStartSent
 }
 
+// HasContent reports whether any substantive text, thinking, or tool calls were emitted.
+// Signature-only parts and usage-only frames do not count.
+func (p *StreamingProcessor) HasContent() bool {
+	return p.hasContent
+}
+
 func (p *StreamingProcessor) eventUsage() (apicompat.AnthropicUsage, any) {
 	usage := *p.Usage()
 	typedUsage := apicompat.AnthropicUsage{
@@ -211,6 +219,9 @@ func (p *StreamingProcessor) eventUsage() (apicompat.AnthropicUsage, any) {
 		OutputTokens:             usage.OutputTokens,
 		CacheCreationInputTokens: usage.CacheCreationInputTokens,
 		CacheReadInputTokens:     usage.CacheReadInputTokens,
+		// 与 usageToMap（字节 API / hook 路径）的出现语义一致：只有非零时才出现缓存字段。
+		CacheCreationInputTokensPresent: usage.CacheCreationInputTokens > 0,
+		CacheReadInputTokensPresent:     usage.CacheReadInputTokens > 0,
 	}
 	if p.usageMapHook == nil {
 		return typedUsage, usage
@@ -313,6 +324,7 @@ func (p *StreamingProcessor) processThinking(text, signature string) []apicompat
 		events = append(events, p.startBlock(BlockTypeThinking, &apicompat.AnthropicContentBlock{Type: "thinking"})...)
 	}
 	if text != "" {
+		p.hasContent = true
 		events = append(events, p.emitDelta(&apicompat.AnthropicDelta{Type: "thinking_delta", Thinking: text}))
 	}
 	if signature != "" {
@@ -330,6 +342,7 @@ func (p *StreamingProcessor) processText(text, signature string) []apicompat.Ant
 	}
 	events := p.flushTrailingSignature()
 	if signature != "" {
+		p.hasContent = true
 		events = append(events, p.startBlock(BlockTypeText, &apicompat.AnthropicContentBlock{Type: "text"})...)
 		events = append(events, p.emitDelta(&apicompat.AnthropicDelta{Type: "text_delta", Text: text}))
 		events = append(events, p.endBlock()...)
@@ -338,6 +351,7 @@ func (p *StreamingProcessor) processText(text, signature string) []apicompat.Ant
 	if p.blockType != BlockTypeText {
 		events = append(events, p.startBlock(BlockTypeText, &apicompat.AnthropicContentBlock{Type: "text"})...)
 	}
+	p.hasContent = true
 	return append(events, p.emitDelta(&apicompat.AnthropicDelta{Type: "text_delta", Text: text}))
 }
 
@@ -352,6 +366,7 @@ func (p *StreamingProcessor) processFunctionCall(fc *GeminiFunctionCall, signatu
 		}
 	}
 	p.usedTool = true
+	p.hasContent = true
 	toolID := fc.ID
 	if toolID == "" {
 		toolID = fmt.Sprintf("%s-%s", fc.Name, generateRandomID())
@@ -511,6 +526,8 @@ func (p *StreamingProcessor) formatEvents(events []apicompat.AnthropicStreamEven
 				content["text"] = block.Text
 			case "thinking":
 				content["thinking"] = block.Thinking
+				// Anthropic 总是携带 signature 键（content_block_start 为 ""），严格客户端缺失会报错。
+				content["signature"] = block.Signature
 			case "tool_use":
 				content["id"] = block.ID
 				content["name"] = block.Name

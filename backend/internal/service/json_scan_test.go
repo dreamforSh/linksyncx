@@ -281,5 +281,5 @@ func TestJSONBodyView_IgnoresIndexOfOtherBody(t *testing.T) {
 func TestParseGatewayRequestBody_IgnoresIndexOfOtherBody(t *testing.T) {
 	valid := []byte(`{"model":"m"}`)
 	parsed := &ParsedRequest{Body: NewRequestBodyRef([]byte(`{"model":`))}
-	require.Error(t, parseGatewayRequestBody(parsed, PlatformAnthropic, newJSONBodyIndex(valid)))
+	require.Error(t, parseGatewayRequestBodyIndexed(parsed, PlatformAnthropic, newJSONBodyIndex(valid), true))
 }

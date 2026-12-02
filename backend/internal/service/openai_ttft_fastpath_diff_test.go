@@ -120,6 +120,19 @@ func TestToolSchemaSinglePassMatchesLegacy(t *testing.T) {
 	platforms := []string{PlatformOpenAI, PlatformAnthropic, PlatformGrok, PlatformDeepseek, PlatformGemini}
 	singlePassHits := 0
 	for i, body := range ttftDiffCorpus(t, 400) {
+		// Upstream e7c587e14 gates both passes on necessary conditions and dropped
+		// the up-front json.Valid: a malformed body the gates reject is now returned
+		// untouched instead of failing. Malformed bodies must still never be edited.
+		if !json.Valid(body) {
+			for _, platform := range platforms {
+				gotOut, gotChanged, gotErr := sanitizeOpenAIResponsesToolSchemasForPlatform(body, platform)
+				if gotErr == nil {
+					require.False(t, gotChanged, "case %d platform %s body %q", i, platform, body)
+					require.True(t, bytes.Equal(body, gotOut), "case %d platform %s body %q", i, platform, body)
+				}
+			}
+			continue
+		}
 		for _, platform := range platforms {
 			wantOut, wantChanged, wantErr := legacyTS_sanitizeOpenAIResponsesToolSchemasForPlatform(body, platform)
 			gotOut, gotChanged, gotErr := sanitizeOpenAIResponsesToolSchemasForPlatform(body, platform)
@@ -153,7 +166,7 @@ func TestImageIntentDeferredValidityMatchesLegacy(t *testing.T) {
 		for _, model := range []string{"gpt-5.4", "gpt-image-2", ""} {
 			require.Equal(t, legacyII_IsImageGenerationIntent("/v1/responses", model, body), IsImageGenerationIntent("/v1/responses", model, body), "case %d %q", i, body)
 			require.Equal(t, legacyII_IsExplicitImageGenerationIntent("/v1/responses", model, body), IsExplicitImageGenerationIntent("/v1/responses", model, body), "case %d %q", i, body)
-			require.Equal(t, legacyII_isExplicitGrokImageGenerationIntent("/v1/responses", model, body), isExplicitGrokImageGenerationIntent("/v1/responses", model, body), "case %d %q", i, body)
+			require.Equal(t, legacyII_isExplicitGrokImageGenerationIntent("/v1/responses", model, body), IsImageGenerationIntentForPlatform("/v1/responses", model, body, PlatformGrok), "case %d %q", i, body)
 		}
 		require.Equal(t, legacyII_openAIRequestBodyImageGenerationToolNeedsNormalization(body), openAIRequestBodyImageGenerationToolNeedsNormalization(body), "case %d %q", i, body)
 	}

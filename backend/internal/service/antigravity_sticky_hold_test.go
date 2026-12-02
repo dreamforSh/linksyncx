@@ -468,7 +468,12 @@ func TestHandleSmartRetryStickyHoldQuotaRemainsHardUnlessCreditsSucceed(t *testi
 			require.NotEmpty(t, snapshotCache.setAccountCalls)
 			limits := snapshotCache.setAccountCalls[len(snapshotCache.setAccountCalls)-1].Extra[modelRateLimitsKey].(map[string]any)
 			require.Equal(t, string(antigravity429QuotaExhausted), limits["claude-sonnet-4-5"].(map[string]any)["reason"])
-			require.Len(t, cache.deleteCalls, 1)
+			// 上游的 QUOTA_EXHAUSTED 立即换号分支在冷却（handleError 内已清一次）后会再清一次粘性绑定，删除是幂等的。
+			require.NotEmpty(t, cache.deleteCalls)
+			for _, call := range cache.deleteCalls {
+				require.Equal(t, int64(10), call.groupID)
+				require.Equal(t, "conv", call.sessionHash)
+			}
 			if tc.creditsStatus == http.StatusPaymentRequired {
 				require.True(t, account.isCreditsExhausted())
 			}
@@ -507,7 +512,8 @@ func TestHandleSmartRetryStickyHoldExhaustionKeepsHardResponse(t *testing.T) {
 				httpUpstream:   upstream, action: "generateContent", accessToken: "token", body: []byte(`{"request":{}}`), isStickySession: true,
 				groupID: 10, sessionHash: "conv",
 			}
-			svc := &AntigravityGatewayService{cache: cache}
+			// 生产中 service 与重试参数共用同一个 accountRepo；QUOTA_EXHAUSTED 立即换号分支经 handleError（s.accountRepo）冷却。
+			svc := &AntigravityGatewayService{cache: cache, accountRepo: repo}
 			params.handleError = svc.handleUpstreamError
 			result := svc.handleSmartRetry(params, &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"X-Request-Id": []string{"original"}}}, body, "https://ag.test", 0, []string{"https://ag.test"})
 			require.NotNil(t, result.switchError)

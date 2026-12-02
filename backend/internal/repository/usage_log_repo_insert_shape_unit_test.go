@@ -129,7 +129,9 @@ func TestPrepareUsageLogInsert_UpstreamRequestIDArgWiring(t *testing.T) {
 	})
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
 
-	idx := 58 // upstream_request_id (new raw/audit columns are appended after created_at)
+	// upstream_request_id; the cache-TTL (30m/12h) columns and the raw/audit
+	// columns are appended after native_compaction_v2, so this index is fixed.
+	idx := 58
 	arg, ok := prepared.args[idx].(sql.NullString)
 	require.True(t, ok, "upstream_request_id arg should be sql.NullString, got %T", prepared.args[idx])
 	require.True(t, arg.Valid)

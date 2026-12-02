@@ -447,7 +447,7 @@ func (s *OpenAIGatewayService) sendPerplexityCCUpstreamRequest(
 			return nil, fmt.Errorf("build upstream request: %w", buildErr)
 		}
 		perplexityCredentialsFromAccount(account).SetFetchStyleHeaders(upstreamReq.Header, "text/event-stream")
-		account.ApplyHeaderOverrides(upstreamReq.Header)
+		account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
 		resp, err = sendPerplexityAuthenticated(s.httpUpstream, s.accountRepo, account, upstreamReq, s.resolvePerplexityTLSProfile(account))
 		if err == nil && resp == nil {
 			err = errors.New("perplexity upstream returned no response")

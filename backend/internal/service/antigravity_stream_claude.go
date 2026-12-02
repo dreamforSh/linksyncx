@@ -49,7 +49,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 		MarkResponseCommitted(c)
 		return partial, err
 	}
-	lines, stop, _ := s.startAntigravityCompatScanner(resp.Body)
+	lines, stop, _, queueBudget := s.startAntigravityCompatScanner(resp.Body)
 	defer stop()
 	timeout := s.antigravityCompatStreamTimeout()
 	timer, timeoutCh := newAntigravityCompatTimer(timeout)
@@ -63,6 +63,9 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	for {
 		select {
 		case event, open := <-lines:
+			if open {
+				queueBudget.release(len(event.line))
+			}
 			if !open {
 				finalEvents, _ := processor.Finish()
 				if err := processor.Err(); err != nil {

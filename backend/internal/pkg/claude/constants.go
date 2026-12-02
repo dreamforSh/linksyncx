@@ -21,6 +21,14 @@ const (
 	BetaContext1M           = "context-1m-2025-08-07"
 	BetaFastMode            = "fast-mode-2026-02-01"
 
+	// 上游 sub2api 的兼容性 token（2026-12 同步）：仅在客户端显式请求时于 mimic 路径
+	// 保留，禁止加入任何默认/伪装列表。
+	//   - structured-outputs-2025-11-13：旧版 structured outputs（当前 CLI 用
+	//     BetaStructuredOutputs = 2025-12-15）。
+	//   - inline-tools：工具变更兼容位（与 BetaMidConversationToolChanges 同组）。
+	BetaStructuredOutputsLegacy = "structured-outputs-2025-11-13"
+	BetaInlineTools             = "inline-tools-2026-09-15"
+
 	// 2.1.280 注册表实测项
 	BetaRedactThinking             = "redact-thinking-2026-02-12"
 	BetaThinkingTokenCount         = "thinking-token-count-2026-05-13"
@@ -153,7 +161,7 @@ const DefaultCacheControlTTL = "5m"
 //
 // ⚠️ 读取实际生效的版本号请用 CLIVersion()，它会叠加 SUB2API_CLAUDE_CLI_VERSION 覆盖。
 // 直接引用本常量只在"表达内置基线"时才正确（例如覆盖值的下限校验）。
-const CLICurrentVersion = "2.1.296"
+const CLICurrentVersion = "2.1.321"
 
 // ClaudeCodeMimicryBetas 按真实 Claude Code 2.1.290 的 beta 规则计算 OAuth mimic
 // 请求的 anthropic-beta 集合（不再是固定列表）。
@@ -320,6 +328,18 @@ type Model struct {
 // DefaultModels Claude Code 客户端支持的默认模型列表
 var DefaultModels = []Model{
 	{
+		ID:          "claude-fable-5-2",
+		Type:        "model",
+		DisplayName: "Claude Fable 5.2",
+		CreatedAt:   "2026-11-09T00:00:00Z",
+	},
+	{
+		ID:          "claude-mythos-5-2",
+		Type:        "model",
+		DisplayName: "Claude Mythos 5.2",
+		CreatedAt:   "2026-11-09T00:00:00Z",
+	},
+	{
 		ID:          "claude-fable-5-1",
 		Type:        "model",
 		DisplayName: "Claude Fable 5.1",
@@ -371,7 +391,7 @@ var DefaultModels = []Model{
 		ID:          "claude-sonnet-5-5",
 		Type:        "model",
 		DisplayName: "Claude Sonnet 5.5",
-		CreatedAt:   "2026-09-29T00:00:00Z",
+		CreatedAt:   "2026-09-28T00:00:00Z",
 	},
 	{
 		ID:          "claude-sonnet-5",
@@ -401,7 +421,7 @@ var DefaultModels = []Model{
 		ID:          "claude-haiku-5-5",
 		Type:        "model",
 		DisplayName: "Claude Haiku 5.5",
-		CreatedAt:   "2026-10-06T00:00:00Z",
+		CreatedAt:   "2026-10-07T00:00:00Z",
 	},
 }
 
@@ -415,7 +435,7 @@ func DefaultModelIDs() []string {
 }
 
 // DefaultTestModel 测试时使用的默认模型
-const DefaultTestModel = "claude-sonnet-4-5-20250929"
+const DefaultTestModel = "claude-sonnet-4-6"
 
 // ModelIDOverrides Claude OAuth 请求需要的模型 ID 映射
 var ModelIDOverrides = map[string]string{

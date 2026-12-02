@@ -18,14 +18,19 @@ func TestParsedRequestReplaceBody_SameSliceSkipsReparse(t *testing.T) {
 	parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"model":"claude-sonnet-4-5","stream":true,"messages":[]}`)), PlatformAnthropic)
 	require.NoError(t, err)
 
-	// 人为改写派生字段：同一切片不触发重解析，字段保持不变即说明跳过了解析。
+	// 同一切片不触发重解析：复用缓存的派生状态（同一个 state 指针）。合并上游后，
+	// 复用路径会像重解析一样恢复派生字段，所以临时改写的 Model 会被还原。
+	state := parsed.Body.parsed
+	require.NotNil(t, state)
 	parsed.Model = "sentinel"
 	require.NoError(t, parsed.ReplaceBody(parsed.Body.Bytes()))
-	require.Equal(t, "sentinel", parsed.Model)
+	require.Same(t, state, parsed.Body.parsed, "同一切片必须复用已解析状态")
+	require.Equal(t, "claude-sonnet-4-5", parsed.Model)
 
 	// 内容相同但底层数组不同，仍按新请求体重新解析。
 	copied := append([]byte(nil), parsed.Body.Bytes()...)
 	require.NoError(t, parsed.ReplaceBody(copied))
+	require.NotSame(t, state, parsed.Body.parsed, "不同底层数组必须重新解析")
 	require.Equal(t, "claude-sonnet-4-5", parsed.Model)
 	require.True(t, parsed.Stream)
 }
@@ -42,15 +47,21 @@ func TestParsedRequestReplaceBody_FailedRefreshIsNotShortCircuited(t *testing.T)
 func TestParsedRequestCloneForBody_SameSliceReusesDerivedState(t *testing.T) {
 	parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}]}`)), PlatformAnthropic)
 	require.NoError(t, err)
+	state := parsed.Body.parsed
+	require.NotNil(t, state)
 	parsed.Model = "sentinel"
 
+	// 同一切片复用派生状态（同一个 state 指针），并像重解析一样还原临时改写的 Model。
 	clone, err := parsed.CloneForBody(parsed.Body.Bytes())
 	require.NoError(t, err)
-	require.Equal(t, "sentinel", clone.Model)
+	require.Same(t, state, clone.Body.parsed, "同一切片必须复用已解析状态")
+	require.Equal(t, "claude-sonnet-4-5", clone.Model)
+	require.Equal(t, "sentinel", parsed.Model, "克隆不得改动原请求")
 	require.Equal(t, parsed.MessagesRaw(), clone.MessagesRaw())
 
 	clone, err = parsed.CloneForBody([]byte(`{"model":"claude-opus-4-6","messages":[]}`))
 	require.NoError(t, err)
+	require.NotSame(t, state, clone.Body.parsed)
 	require.Equal(t, "claude-opus-4-6", clone.Model)
 }
 

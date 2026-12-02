@@ -81,8 +81,9 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 		defer client.CloseIdleConnections()
 	}
 
-	// 调用 API 获取配额
-	modelsURLs, fallbackOnAuthError := resolveAntigravityModelsBaseURLs(account)
+	// 调用 API 获取配额。Google 按端点分别计配额：优先查询该账号实际转发的端点
+	// （付费档 daily、其余 prod），仅在鉴权失败 / 空目录时才降级到其余端点。
+	modelsURLs, fallbackOnAuthError := resolveAntigravityQuotaBaseURLs(account)
 	modelsResp, modelsRaw, err := client.FetchAvailableModelsWithURLs(
 		ctx,
 		accessToken,
@@ -224,7 +225,7 @@ func (f *AntigravityQuotaFetcher) buildUsageInfo(modelsResp *antigravity.FetchAv
 		}
 
 		// remainingFraction 是剩余比例 (0.0-1.0)，转换为使用率百分比
-		utilization := int((1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100)
+		utilization := (1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100
 
 		info.AntigravityQuota[modelName] = &AntigravityModelQuota{
 			Utilization: utilization,
@@ -341,4 +342,22 @@ func extractValidationURL(body string) string {
 		return m
 	}
 	return ""
+}
+
+// resolveAntigravityQuotaBaseURLs 返回额度查询的端点顺序：账号的转发端点在前，
+// 其余模型发现端点作为鉴权失败 / 空目录时的降级。
+func resolveAntigravityQuotaBaseURLs(account *Account) ([]string, bool) {
+	urls, fallbackOnAuthError := resolveAntigravityModelsBaseURLs(account)
+	forward := resolveAntigravityForwardBaseURL(account)
+	if forward == "" {
+		return urls, fallbackOnAuthError
+	}
+	ordered := make([]string, 0, len(urls)+1)
+	ordered = append(ordered, forward)
+	for _, u := range urls {
+		if u != forward {
+			ordered = append(ordered, u)
+		}
+	}
+	return ordered, fallbackOnAuthError
 }

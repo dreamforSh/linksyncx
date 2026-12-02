@@ -8,17 +8,6 @@ import (
 	"time"
 )
 
-// claudePassiveUsageKeys 是从统一限流头被动采样、落库到 accounts.extra 的字段；5h 窗口重置时，
-// 本次响应没有带回的字段会被清空，避免残留上个窗口的数据。
-var claudePassiveUsageKeys = []string{
-	"session_window_utilization",
-	"passive_usage_7d_utilization",
-	"passive_usage_7d_reset",
-	"passive_usage_7d_oi_utilization",
-	"passive_usage_7d_oi_reset",
-	"passive_usage_sampled_at",
-}
-
 // SetClaudeRateLimitCache 注入 Claude 限流快照热存储（Redis）。
 func (s *RateLimitService) SetClaudeRateLimitCache(cache ClaudeRateLimitCache) {
 	s.claudeRateLimitCache = cache
@@ -43,6 +32,8 @@ func (s *RateLimitService) updateSessionWindowAt(ctx context.Context, account *A
 	if persist {
 		s.persistClaudeRateLimit(ctx, account.ID, buildClaudeSessionWindowPatch(account, headers, snap, status, receivedAt))
 	}
+	// 上游明确回报 7d_oi 用量已回落时撤销窗口耗尽写入的 Fable 模型级限流（不受落库节流影响）。
+	s.recoverFableWindowLimitFromHeaders(ctx, account, headers, passiveUsageUpdatesFromHeaders(headers, receivedAt))
 
 	// 如果状态为allowed且之前有限流，说明窗口已重置，清除限流状态
 	if status == "allowed" && account.IsRateLimited() {
@@ -183,10 +174,12 @@ func buildClaudeSessionWindowPatch(account *Account, headers http.Header, snap *
 	}
 	patch.SessionWindowStart, patch.SessionWindowEnd = windowStart, windowEnd
 
-	// 窗口重置时清除旧的 utilization 和被动采样数据，避免残留上个窗口的数据
+	// 5h 窗口重置时清除上个 5h 窗口的 utilization。周窗口有自己的重置时间，只清除已经
+	// 过期的周读数（见 rolloverPassiveUsageClears）：Fable 耗尽后账号不再收到带 7d_oi 的
+	// 响应，逐 5h 清空会让 7d F 读数一直丢到周重置。本次响应带回的字段随后覆盖。
 	if windowEnd != nil && needInitWindow {
-		for _, key := range claudePassiveUsageKeys {
-			patch.Extra[key] = nil
+		for key, value := range rolloverPassiveUsageClears(account.Extra, now) {
+			patch.Extra[key] = value
 		}
 	}
 	// 被动采样：从响应头收集 5h + 7d + 7d_oi utilization，与窗口一起落库

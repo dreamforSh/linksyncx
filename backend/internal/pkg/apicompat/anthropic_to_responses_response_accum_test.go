@@ -105,7 +105,10 @@ func TestAnthropicResponsesAccumulationWireDiff(t *testing.T) {
 		"ad75259bc33ff5473d0e83d6aa0a34f4e73f795356fbc1a74fb4d7dca53ebb7f",
 		"b8bfb81a6d5212a1696d0773d60eb8f1d2ada621ae137b746f9878feeebc4c14",
 		"e9d5c53016e44b540eb3732ca42f9cf38451201201f29bf242b2ba9ade2c8824",
-		"2eca9cb6f37abab5d6d1353e3c046791c4ec211d9d62ddc1724f7ac67bcbd953",
+		// Events 15 and 31 re-snapshotted after upstream 2d6b64a18: message items in
+		// output_item.done / response.completed now carry the full output_text part
+		// (annotations/logprobs). Everything else is unchanged from the original capture.
+		"3dc2c7e8bb06ca6ec4e02e53a99db1b2a2283024097d9050fa80a29dfac0761b",
 		"77764060d1cb444bb27d507783b588e08c59a172cf0c94a0f62949d854a061a7",
 		"009f05a1a179ed22e71582c52845a11c260dac46dd565f52dd8e63d344ce56c3",
 		"643580581fa2cd3af592894c1bab759762b9c2cd012e2e29d55467ddc5e1fddd",
@@ -121,7 +124,7 @@ func TestAnthropicResponsesAccumulationWireDiff(t *testing.T) {
 		"7f402d04237cd79d57c48c3a4adc6321b918286f2ec0562a11b6bb89fbdbdee7",
 		"3962c06028beb256957f3976e5f7bc76de12b21082d48caa41c2ca4c43383b6c",
 		"e17812b832244723be4b90c5eaeea63b20c8c245a08ed805deaa41c4f492b9e2",
-		"fedb95dcbfe0ab121f8213a03e1d928385d50cff82cbd67f026a883ae46e1779",
+		"edd87cd5d59b75db6424d924fa89b15c20aeddc7916192944c591c10c37d3e12",
 	}
 	for _, finalize := range []bool{false, true} {
 		t.Run(fmt.Sprintf("finalize=%t", finalize), func(t *testing.T) {
@@ -203,7 +206,7 @@ func TestAnthropicResponsesDeltaOnlyDoesNotRetainText(t *testing.T) {
 		if state.TextAccum != "" || state.CurrentSummary != "" || state.CurrentThinking.Type != "" || state.CurrentThinking.Thinking != "" || state.CurrentThinking.Signature != "" || state.CurrentThinking.Data != "" {
 			t.Fatalf("event %d retains text/thinking: text=%q summary=%q thinking=%+v", i, state.TextAccum, state.CurrentSummary, state.CurrentThinking)
 		}
-		if state.textBuilder.Len() != 0 || state.summaryBuilder.Len() != 0 || state.signatureBuilder.Len() != 0 || len(state.CurrentContent) != 0 || len(state.Outputs) != 0 {
+		if (state.textAccumBuffer != nil && state.textAccumBuffer.Len() != 0) || (state.currentSummaryBuffer != nil && state.currentSummaryBuffer.Len() != 0) || (state.currentSignatureBuffer != nil && state.currentSignatureBuffer.Len() != 0) || len(state.CurrentContent) != 0 || len(state.Outputs) != 0 {
 			t.Fatalf("event %d retains text/thinking buffers or completed outputs", i)
 		}
 	}

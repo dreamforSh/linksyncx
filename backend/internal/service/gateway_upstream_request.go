@@ -9,12 +9,41 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 
 	"github.com/gin-gonic/gin"
 )
+
+// anthropicMessagesForeignOAuthReason 标记账号凭据与 Anthropic Messages 协议不匹配。
+const anthropicMessagesForeignOAuthReason = GatewayFailureReason("anthropic_messages_foreign_oauth")
+
+// anthropicMessagesCredentialAllowed 判断账号凭据能否经 Anthropic Messages 协议
+// 出站。OAuth / setup-token 只对签发它的供应商有效（ChatGPT token 只认
+// chatgpt.com），送错协议既泄露凭据，上游 401 还会被误记到账号头上；
+// API Key 不受限：其上游可能同时兼容多种协议格式。
+func anthropicMessagesCredentialAllowed(account *Account) bool {
+	if !account.IsOAuth() {
+		return true
+	}
+	spec, ok := domain.LookupPlatform(account.Platform)
+	return ok && spec.Gateway == domain.PlatformGatewayAnthropic
+}
+
+// checkAnthropicMessagesCredential 在发出任何上游请求前拦截不匹配的凭据。返回的
+// failover 错误只让 handler 换下一个账号：没有上游响应，也就不触发任何账号处罚。
+func checkAnthropicMessagesCredential(account *Account) error {
+	if anthropicMessagesCredentialAllowed(account) {
+		return nil
+	}
+	return &UpstreamFailoverError{
+		StatusCode: http.StatusBadGateway,
+		Reason:     anthropicMessagesForeignOAuthReason,
+	}
+}
 
 func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token, tokenType, modelID string, reqStream bool, mimicClaudeCode bool) (*http.Request, []byte, error) {
 	req, wireBody, _, err := s.buildUpstreamRequestIndexed(ctx, c, account, body, nil, token, tokenType, modelID, reqStream, mimicClaudeCode)
@@ -25,6 +54,9 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 // 过程中的顶层查找与改写都走索引（大请求体每次查找都要整段跳过 messages），并返回最终 wire
 // body 的索引（无法维持时为 nil），供上游接受后同步请求体时免去重解析。
 func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin.Context, account *Account, body []byte, bodyIndex *jsonBodyIndex, token, tokenType, modelID string, reqStream bool, mimicClaudeCode bool) (*http.Request, []byte, *jsonBodyIndex, error) {
+	if err := checkAnthropicMessagesCredential(account); err != nil {
+		return nil, nil, nil, err
+	}
 	view := newJSONBodyView(body, bodyIndex)
 	stripDeferredToolCacheControlView(view)
 	if account.Platform == PlatformAnthropic && account.Type == AccountTypeServiceAccount {
@@ -34,14 +66,15 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 
 	// 确定目标URL
 	targetURL := claudeAPIURL
+	baseURL := ""
 	if account.Type == AccountTypeAPIKey {
-		baseURL := account.GetBaseURL()
+		baseURL = getAnthropicGatewayBaseURL(account)
 		if baseURL != "" {
 			validatedURL, err := s.validateUpstreamBaseURL(baseURL)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			targetURL = validatedURL + "/v1/messages?beta=true"
+			targetURL = buildAnthropicMessagesURL(validatedURL)
 		}
 	} else if account.IsCustomBaseURLEnabled() {
 		customURL := account.GetCustomBaseURL()
@@ -104,8 +137,8 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	// === 计算最终 anthropic-beta header（先于 body sanitize）===
 	//
 	// 顺序约束：
-	//   1) 算 finalBeta（纯函数，不依赖 req.Header；mimicry 路径会忽略客户端 beta，
-	//      与原“OAuth + mimicClaudeCode 跳过白名单透传”行为对齐）
+	//   1) 算 finalBeta（纯函数，不依赖 req.Header；mimicry 路径仅保留明确支持的
+	//      客户端兼容性 beta，其余使用固定列表）
 	//   2) 按 finalBeta 做能力维度 body sanitize（如 context-management beta 缺失 →
 	//      strip body.context_management，与 Bedrock 路径对称）
 	//   3) NewRequest（body 至此最终敲定）
@@ -124,14 +157,15 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	if beta, ok := account.HeaderOverrideValue("anthropic-beta"); ok {
 		finalBetaHeader, finalBetaShouldSet = beta, true
 	}
+	finalBetaHeader = filterSonnet55ToolsetBeta(finalBetaHeader, view.data, modelID)
 
 	// 能力维度 body sanitize：与最终 anthropic-beta header 对称
 	sanitizeAnthropicBodyForBetaTokensView(view, finalBetaHeader)
 
 	// Ollama Cloud DeepSeek 出站 max_tokens clamp：判定与上方 targetURL 的
-	// base 取值同源（GetBaseURL），仅实际上游为 ollama.com 且映射后出站模型
+	// base 取值同源，仅实际上游为 ollama.com 且映射后出站模型
 	// 为 DeepSeek 系时压到 cap，详见 helper 注释。
-	view.replace(clampOllamaCloudAnthropicMessagesMaxTokens(account, account.GetBaseURL(), view.data))
+	view.replace(clampOllamaCloudAnthropicMessagesMaxTokens(account, baseURL, view.data))
 
 	req, err := http.NewRequestWithContext(ctx, "POST", targetURL, bytes.NewReader(view.data))
 	if err != nil {
@@ -144,7 +178,7 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	} else {
 		// Ollama Cloud Anthropic 兼容端点按实际 base_url 强制 Bearer（同上方
 		// targetURL 的 base 取值），其余保持 extra/default 行为。
-		setAnthropicAPIKeyAuthHeader(req.Header, account, token, account.GetBaseURL())
+		setAnthropicAPIKeyAuthHeader(req.Header, account, token, baseURL)
 	}
 
 	// 白名单透传 headers
@@ -232,7 +266,8 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 
 	// 账号级请求头覆写（仅 anthropic/openai api_key 账号启用时生效；OAuth 路径 no-op）。
 	// 放在所有 header 逻辑之后，确保配置值对同名头拥有最终决定权。
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	filterSonnet55ToolsetBetaHeader(req.Header, view.data, modelID)
 
 	// === DEBUG: 打印上游转发请求（headers + body 摘要），与 CLIENT_ORIGINAL 对比 ===
 	s.debugLogGatewaySnapshot("UPSTREAM_FORWARD", req.Header, view.data, map[string]string{
@@ -247,13 +282,23 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	// Always capture a compact fingerprint line for later error diagnostics.
 	// We only print it when needed (or when the explicit debug flag is enabled).
 	if c != nil && tokenType == "oauth" {
-		c.Set(claudeMimicDebugInfoKey, buildClaudeMimicDebugLineView(req, view, account, tokenType, mimicClaudeCode))
+		c.Set(claudeMimicDebugInfoKey, newClaudeMimicDebugLine(req, view.data, account, tokenType, mimicClaudeCode))
 	}
 	if s.debugClaudeMimicEnabled() {
 		logClaudeMimicDebug(req, view.data, account, tokenType, mimicClaudeCode)
 	}
 
 	return req, view.data, view.idx, nil
+}
+
+func getAnthropicGatewayBaseURL(account *Account) string {
+	if account == nil {
+		return ""
+	}
+	if baseURL := account.GetAnthropicProtocolBaseURL(); baseURL != "" {
+		return baseURL
+	}
+	return account.GetBaseURL()
 }
 
 // vertexSupportedBetaTokens 是 Vertex AI 的 Anthropic 端点接受的 anthropic-beta
@@ -327,7 +372,7 @@ func (s *GatewayService) buildUpstreamRequestAnthropicVertex(
 	if policy.blockErr != nil {
 		return nil, policy.blockErr
 	}
-	finalBeta := filterVertexBetaTokens(clientBeta, mergeDropSets(policy.filterSet))
+	finalBeta := filterSonnet55ToolsetBeta(filterVertexBetaTokens(clientBeta, mergeDropSets(policy.filterSet)), vertexBody, modelID)
 
 	// 能力维度 sanitize：基于最终 beta（而非原始 client 值）决定是否保留 body 中的
 	// context_management，与 Anthropic 直连 / Bedrock 路径对称。
@@ -438,7 +483,7 @@ func requestNeedsBetaFeatures(body []byte) bool {
 
 func requestNeedsBetaFeaturesView(view *jsonBodyView) bool {
 	tools := view.get("tools")
-	if tools.Exists() && tools.IsArray() && len(tools.Array()) > 0 {
+	if tools.Exists() && tools.IsArray() && tools.Get("0").Exists() {
 		return true
 	}
 	thinkingType := view.get("thinking.type").String()
@@ -462,6 +507,50 @@ func defaultAPIKeyBetaHeaderView(view *jsonBodyView) string {
 		return claude.APIKeyHaikuBetaHeader
 	}
 	return claude.APIKeyBetaHeader
+}
+
+// The legacy streaming beta is incompatible with the stable computer and
+// browser toolsets. The per-tool eager_input_streaming field remains available.
+// Applies to Sonnet 5.5 and Haiku 5.5, which share the computer_toolset_20260801
+// / browser_toolset_20260801 toolsets (Haiku 5.5 migration guide).
+func filterSonnet55ToolsetBeta(header string, body []byte, modelID string) string {
+	if at := strings.IndexByte(modelID, '@'); at >= 0 {
+		modelID = modelID[:at] // Vertex's dated model ID
+	}
+	if !claude.IsSonnet55(modelID) && !claude.IsHaiku55(modelID) {
+		return header
+	}
+	tools := gjson.GetBytes(body, "tools")
+	if tools.IsArray() {
+		matched := false
+		tools.ForEach(func(_, tool gjson.Result) bool {
+			switch tool.Get("type").String() {
+			case "computer_toolset_20260801", "browser_toolset_20260801":
+				matched = true
+				return false
+			}
+			return true
+		})
+		if matched {
+			if !containsBetaToken(header, claude.BetaFineGrainedToolStreaming) {
+				return header
+			}
+			return stripBetaTokensWithSet(header, map[string]struct{}{claude.BetaFineGrainedToolStreaming: {}})
+		}
+	}
+	return header
+}
+
+func filterSonnet55ToolsetBetaHeader(headers http.Header, body []byte, modelID string) {
+	header := getHeaderRaw(headers, "anthropic-beta")
+	filtered := filterSonnet55ToolsetBeta(header, body, modelID)
+	if filtered == header {
+		return
+	}
+	deleteHeaderAllForms(headers, "anthropic-beta")
+	if filtered != "" {
+		setHeaderRaw(headers, "anthropic-beta", filtered)
+	}
 }
 
 func applyClaudeOAuthHeaderDefaults(req *http.Request) {
@@ -561,7 +650,8 @@ func (s *GatewayService) computeFinalAnthropicBetaView(
 	clientHeaders http.Header,
 	view *jsonBodyView,
 	effectiveDropSet map[string]struct{},
-) (string, bool) {
+) (beta string, shouldSet bool) {
+	defer func() { beta = filterSonnet55ToolsetBeta(beta, view.data, modelID) }()
 	clientBeta := ""
 	if clientHeaders != nil {
 		clientBeta = getHeaderRaw(clientHeaders, "anthropic-beta")
@@ -569,9 +659,9 @@ func (s *GatewayService) computeFinalAnthropicBetaView(
 
 	if tokenType == "oauth" {
 		if mimicClaudeCode {
-			// mimic 路径跳过白名单透传，incomingBeta 始终为空；按真实 CLI 2.1.280
-			// 的 beta 选择规则按请求计算（haiku 的 claude-code 挪到末尾、thinking
-			// 才带 interleaved/effort 等），固定列表已无法通过上游的来源判定。
+			// mimic 路径按真实 CLI 2.1.280 的 beta 选择规则按请求计算（haiku 的
+			// claude-code 挪到末尾、thinking 才带 interleaved/effort 等），固定列表已
+			// 无法通过上游的来源判定。
 			thinkingType := view.get("thinking.type").String()
 			thinkingEnabled := thinkingType == "enabled" || thinkingType == "adaptive"
 			betas := claude.ClaudeCodeMimicryBetas(modelID, thinkingEnabled)
@@ -581,7 +671,20 @@ func (s *GatewayService) computeFinalAnthropicBetaView(
 			if bodyHasStructuredOutputFormat(view) {
 				betas = append(betas, claude.BetaStructuredOutputs)
 			}
-			return mergeAnthropicBetaDropping(betas, "", effectiveDropSet), true
+			// 客户端显式请求的兼容性 token 保留（与上游 sub2api 对齐），让转发的
+			// body 与 header 一致；其余客户端 beta 仍排除，策略 drop 优先。
+			var incomingBetas []string
+			for _, token := range []string{
+				claude.BetaStructuredOutputs,
+				claude.BetaStructuredOutputsLegacy,
+				claude.BetaMidConversationToolChanges,
+				claude.BetaInlineTools,
+			} {
+				if containsBetaToken(clientBeta, token) {
+					incomingBetas = append(incomingBetas, token)
+				}
+			}
+			return mergeAnthropicBetaDropping(betas, strings.Join(incomingBetas, ","), effectiveDropSet), true
 		}
 		// 真 Claude Code 客户端透传路径
 		return stripBetaTokensWithSet(s.getBetaHeader(modelID, clientBeta), effectiveDropSet), true
@@ -606,7 +709,7 @@ func (s *GatewayService) computeFinalAnthropicBetaView(
 // 两条特殊规则：
 //
 //   - OAuth mimic：requiredBetas 为 FullClaudeCodeMimicryBetas + BetaTokenCounting；
-//     count_tokens 另外保留客户端 beta，而 messages mimic 会忽略客户端 beta。
+//     count_tokens 另外保留客户端 beta，而 messages mimic 仅保留明确支持的兼容性 token。
 //   - OAuth 透传 + 客户端未传 anthropic-beta：补齐 CountTokensBetaHeader
 //   - OAuth 透传 + 客户端传了：补齐 BetaTokenCounting（如果未含）
 //
@@ -618,7 +721,8 @@ func (s *GatewayService) computeFinalCountTokensAnthropicBeta(
 	clientHeaders http.Header,
 	body []byte,
 	effectiveDropSet map[string]struct{},
-) (string, bool) {
+) (beta string, shouldSet bool) {
+	defer func() { beta = filterSonnet55ToolsetBeta(beta, body, modelID) }()
 	clientBeta := ""
 	if clientHeaders != nil {
 		clientBeta = getHeaderRaw(clientHeaders, "anthropic-beta")

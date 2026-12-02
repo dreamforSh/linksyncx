@@ -74,7 +74,7 @@ func (s *AccountTestService) testCodeBuddyAccountConnection(c *gin.Context, acco
 	}
 	codebuddy.ApplyHeaders(req.Header, codebuddy.CredentialHeaders(codebuddy.IdentityOf(creds)))
 	codebuddy.ApplyHeaders(req.Header, codebuddy.RequestIDHeaders(codebuddy.ConversationID(creds.Profile, "")))
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 
 	proxyURL, err := account.ProxyURLForOutbound()
 	if err != nil {

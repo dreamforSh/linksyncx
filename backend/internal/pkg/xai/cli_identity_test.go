@@ -8,6 +8,25 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+func TestApplyCLIProxyHeadersMeetsUpstreamMinimumVersion(t *testing.T) {
+	// 上游 426 明确要求至少 1.0.13；断言独立于生产版本常量，防止旧覆盖值绕过下限。
+	for _, override := range []string{"", "0.2.93", "0.2.120", "1.0.12", "1.0.13-beta.1", "1.0.13", "1.0.14-alpha.1"} {
+		t.Run("override="+override, func(t *testing.T) {
+			t.Setenv(CLIVersionEnv, override)
+			req, err := http.NewRequest(http.MethodPost, "https://cli-chat-proxy.grok.com/v1/responses", nil)
+			require.NoError(t, err)
+
+			ApplyCLIProxyHeaders(req)
+
+			version := req.Header.Get("x-grok-client-version")
+			require.True(t, semver.IsValid("v"+version))
+			require.GreaterOrEqual(t, semver.Compare("v"+version, "v1.0.13"), 0,
+				"Grok Responses 会以 426 拒绝版本 %s，最低要求为 1.0.13", version)
+			require.Contains(t, req.Header.Get("User-Agent"), "grok-shell/"+version+" (")
+		})
+	}
+}
+
 func TestResolveCLIVersionDefaultsToPinnedClientVersion(t *testing.T) {
 	t.Setenv(CLIVersionEnv, "")
 	// Default advertise pin is CLIClientVersion; CLIStableVersion is only the floor.

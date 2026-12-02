@@ -89,7 +89,7 @@ func (s *OpenAIGatewayService) ForwardOpenAIResponsesLookup(ctx context.Context,
 	if customUA := account.GetOpenAIUserAgent(); customUA != "" {
 		req.Header.Set("user-agent", customUA)
 	}
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 
 	proxyURL, err := account.ProxyURLForOutbound()
 	if err != nil {

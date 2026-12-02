@@ -26,7 +26,8 @@ type emptyBucketCountingRepo struct {
 	calls    int
 }
 
-func (r *emptyBucketCountingRepo) ListSchedulableByGroupIDAndPlatform(context.Context, int64, string) ([]Account, error) {
+// 快照回源统一走 ListModelAvailabilityCandidates（上游把 DB 回源改为缓存配置池，限时封禁在读取时判定）。
+func (r *emptyBucketCountingRepo) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]Account, error) {
 	r.calls++
 	return r.accounts, nil
 }

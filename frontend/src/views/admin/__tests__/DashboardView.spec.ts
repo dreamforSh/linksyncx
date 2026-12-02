@@ -30,6 +30,10 @@ vi.mock('@/api/admin/dashboard', () => ({
   getUserBreakdown
 }))
 
+vi.mock('vue-chartjs', () => ({
+  Line: { name: 'Line', props: ['data', 'options'], template: '<div class="line-chart" />' }
+}))
+
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     dashboard: {
@@ -138,6 +142,27 @@ describe('admin DashboardView', () => {
     getModelStats.mockResolvedValue({ models: [], start_date: '', end_date: '' })
     getUsageTrend.mockResolvedValue({ trend: [], start_date: '', end_date: '', granularity: 'hour' })
     getUserBreakdown.mockResolvedValue({ users: [], start_date: '', end_date: '' })
+  })
+
+  // The fork replaced upstream's per-user line chart (and its tokens/spending toggle)
+  // with TopUsersCard, which ranks the same per-user trend.
+  it('loads the per-user trend into TopUsersCard', async () => {
+    const trend = [{ date: '2026-01-01', user_id: 2, username: 'spender', email: '', requests: 1, tokens: 10, cost: 5, actual_cost: 5 }]
+    getUserUsageTrend.mockResolvedValueOnce({ trend, start_date: '', end_date: '', granularity: 'hour' })
+    const wrapper = mount(DashboardView, {
+      global: { stubs: {
+        AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+        Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true,
+        TokenUsageTrend: true, RouterLink: true,
+        TopUsersCard: { name: 'TopUsersCard', props: ['trend', 'loading'], template: '<div class="top-users" />' }
+      } }
+    })
+    await flushPromises()
+    expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ limit: 12 }))
+    const card = wrapper.findComponent({ name: 'TopUsersCard' })
+    expect(card.props('trend')).toEqual(trend)
+    expect(card.props('loading')).toBe(false)
+    wrapper.unmount()
   })
 
   it('uses last 24 hours as default dashboard range', async () => {

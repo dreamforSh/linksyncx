@@ -87,7 +87,7 @@ func (s *OpenAIGatewayService) sendCodeBuddyUpstreamRequest(
 	codebuddy.ApplyHeaders(upstreamReq.Header, codebuddy.CredentialHeaders(codebuddy.IdentityOf(creds)))
 	conversationID := codebuddy.ConversationID(creds.Profile, codeBuddySessionKey(c, account, prepared.Body))
 	codebuddy.ApplyHeaders(upstreamReq.Header, codebuddy.RequestIDHeaders(conversationID))
-	account.ApplyHeaderOverrides(upstreamReq.Header)
+	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
 
 	proxyURL, proxyErr := account.ProxyURLForOutbound()
 	if proxyErr != nil {

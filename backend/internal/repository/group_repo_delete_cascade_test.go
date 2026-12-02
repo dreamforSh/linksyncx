@@ -9,6 +9,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/DATA-DOG/go-sqlmock"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
@@ -58,6 +59,10 @@ func TestGroupDeleteCascadeCleansGroupScopedPermissions(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// 软删除：ent 把 DELETE 改写成 UPDATE groups SET deleted_at
 	mock.ExpectExec(`UPDATE "groups" SET`).WillReturnResult(sqlmock.NewResult(0, 1))
+	// 上游：同一事务内锁定内容审核配置并移除该分组；这里没有该配置行。
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT value FROM settings WHERE key = $1 FOR UPDATE")).
+		WithArgs(service.SettingKeyContentModerationConfig).
+		WillReturnRows(sqlmock.NewRows([]string{"value"}))
 	mock.ExpectCommit()
 
 	affected, err := repo.DeleteCascade(context.Background(), groupID)

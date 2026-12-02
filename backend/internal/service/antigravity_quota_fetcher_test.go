@@ -99,12 +99,12 @@ func TestBuildUsageInfo_BasicModels(t *testing.T) {
 
 	sonnetQuota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, sonnetQuota)
-	require.Equal(t, 25, sonnetQuota.Utilization) // (1 - 0.75) * 100 = 25
+	require.Equal(t, 25.0, sonnetQuota.Utilization) // (1 - 0.75) * 100 = 25
 	require.Equal(t, "2026-03-08T12:00:00Z", sonnetQuota.ResetTime)
 
 	geminiQuota := info.AntigravityQuota["gemini-2.5-pro"]
 	require.NotNil(t, geminiQuota)
-	require.Equal(t, 50, geminiQuota.Utilization) // (1 - 0.50) * 100 = 50
+	require.Equal(t, 50.0, geminiQuota.Utilization) // (1 - 0.50) * 100 = 50
 	require.Equal(t, "2026-03-08T15:00:00Z", geminiQuota.ResetTime)
 
 	// AntigravityQuotaDetails
@@ -349,7 +349,7 @@ func TestBuildUsageInfo_FullUtilization(t *testing.T) {
 
 	quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, quota)
-	require.Equal(t, 100, quota.Utilization)
+	require.Equal(t, 100.0, quota.Utilization)
 }
 
 func TestBuildUsageInfo_ZeroUtilization(t *testing.T) {
@@ -368,7 +368,31 @@ func TestBuildUsageInfo_ZeroUtilization(t *testing.T) {
 	info := fetcher.buildUsageInfo(modelsResp, "", "", nil)
 	quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, quota)
-	require.Equal(t, 0, quota.Utilization)
+	require.Equal(t, 0.0, quota.Utilization)
+}
+
+func TestBuildUsageInfo_PreservesQuotaPrecision(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		remaining float64
+		used      float64
+	}{
+		{name: "below one percent", remaining: 0.99978864, used: 0.021136},
+		{name: "fractional percent", remaining: 0.98016745, used: 1.983255},
+		{name: "below display precision", remaining: 0.99999999, used: 0.000001},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fetcher := &AntigravityQuotaFetcher{}
+			info := fetcher.buildUsageInfo(&antigravity.FetchAvailableModelsResponse{
+				Models: map[string]antigravity.ModelInfo{
+					"claude-sonnet-4-20250514": {QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: tt.remaining}},
+				},
+			}, "", "", nil)
+			quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
+			require.NotNil(t, quota)
+			require.InDelta(t, tt.used, quota.Utilization, 0.00000001)
+		})
+	}
 }
 
 func TestBuildUsageInfo_AICredits(t *testing.T) {
@@ -769,4 +793,69 @@ func TestFetchQuota_ForbiddenDoesNotUseSummary(t *testing.T) {
 	require.Equal(t, 0, summaryHits)
 	require.True(t, result.UsageInfo.IsForbidden)
 	require.Empty(t, result.UsageInfo.AntigravityQuotaGroups)
+}
+
+// 额度按端点分别计：优先查询账号实际转发的端点（付费档 daily、其余 prod）。
+func TestFetchQuota_QueriesForwardEndpointFirst(t *testing.T) {
+	newQuotaServer := func(remaining string, hits *[]string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*hits = append(*hits, r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/v1internal:fetchAvailableModels" {
+				_, _ = w.Write([]byte(`{"models":{"gemini-3-flash":{"quotaInfo":{"remainingFraction":` + remaining + `,"resetTime":"2026-11-20T09:00:00Z"}}}}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+	}
+	for _, tt := range []struct {
+		name            string
+		planType        string
+		envOverride     string
+		wantDaily       bool
+		wantUtilization float64
+	}{
+		{name: "paid Ultra account queries daily endpoint", planType: "Ultra", wantDaily: true, wantUtilization: 75},
+		{name: "free account queries prod endpoint", planType: "Free", wantDaily: false, wantUtilization: 25},
+		{name: "env override daily routes free account to daily", planType: "Free", envOverride: "daily", wantDaily: true, wantUtilization: 75},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(antigravityForwardBaseURLEnv, tt.envOverride)
+			var prodHits, dailyHits []string
+			prodServer := newQuotaServer("0.75", &prodHits)
+			defer prodServer.Close()
+			dailyServer := newQuotaServer("0.25", &dailyHits)
+			defer dailyServer.Close()
+
+			oldBaseURLs := append([]string(nil), antigravity.BaseURLs...)
+			oldAvailability := antigravity.DefaultURLAvailability
+			t.Cleanup(func() {
+				antigravity.BaseURLs = oldBaseURLs
+				antigravity.DefaultURLAvailability = oldAvailability
+			})
+			antigravity.BaseURLs = []string{prodServer.URL, dailyServer.URL}
+			antigravity.DefaultURLAvailability = antigravity.NewURLAvailability(time.Minute)
+
+			res, err := NewAntigravityQuotaFetcher(nil, &config.Config{}).FetchQuota(context.Background(), &Account{
+				ID:       80,
+				Platform: PlatformAntigravity,
+				Type:     AccountTypeOAuth,
+				Credentials: map[string]any{
+					"access_token": "token",
+					"project_id":   "project",
+					"plan_type":    tt.planType,
+				},
+			}, "")
+			require.NoError(t, err)
+			require.NotNil(t, res.UsageInfo)
+			require.InDelta(t, tt.wantUtilization, res.UsageInfo.AntigravityQuota["gemini-3-flash"].Utilization, 0.001)
+			if tt.wantDaily {
+				require.Contains(t, dailyHits, "/v1internal:fetchAvailableModels")
+				require.NotContains(t, prodHits, "/v1internal:fetchAvailableModels")
+			} else {
+				require.Contains(t, prodHits, "/v1internal:fetchAvailableModels")
+				require.NotContains(t, dailyHits, "/v1internal:fetchAvailableModels")
+			}
+		})
+	}
 }

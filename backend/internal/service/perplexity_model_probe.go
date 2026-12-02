@@ -187,7 +187,7 @@ func (s *AccountTestService) probePerplexityModel(ctx context.Context, account *
 		return fail("invalid_request", "could not build the Perplexity model probe request")
 	}
 	creds.SetFetchStyleHeaders(req.Header, "text/event-stream")
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	profile := perplexityDefaultTLSProfile()
 	if s.tlsFPProfileService != nil {
 		if selected := s.tlsFPProfileService.ResolveTLSProfile(account); selected != nil {

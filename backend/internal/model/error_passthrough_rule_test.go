@@ -14,11 +14,14 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"antigravity",
 		"grok",
 		"perplexity",
+		"codebuddy",
 		"kimi",
 		"zhipu",
 		"deepseek",
 		"minimax",
 		"opencode_go",
+		"typesafe",
 		"command_code",
+		"cline",
 	}, AllPlatforms())
 }

@@ -83,6 +83,9 @@ func syncBillingHeaderVersionView(view *jsonBodyView, userAgent string, source b
 	}
 
 	replacement := "cc_version=" + version
+	// The fingerprint depends only on the original messages and version, so it
+	// is the same for every billing block. Compute it lazily, at most once.
+	fingerprintedReplacement := ""
 	idx := 0
 	systemResult.ForEach(func(_, item gjson.Result) bool {
 		text := item.Get("text")
@@ -95,7 +98,10 @@ func syncBillingHeaderVersionView(view *jsonBodyView, userAgent string, source b
 				case oldSuffix == "":
 					return replacement
 				case source == billingFingerprintFromBody:
-					return replacement + "." + computeClaudeCodeFingerprintView(view, version)
+					if fingerprintedReplacement == "" {
+						fingerprintedReplacement = replacement + "." + computeClaudeCodeFingerprintView(view, version)
+					}
+					return fingerprintedReplacement
 				case oldVersion == version:
 					return match
 				default:

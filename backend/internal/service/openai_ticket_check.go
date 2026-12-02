@@ -155,7 +155,7 @@ func (s *OpenAIGatewayService) ProbeOpenAITicket(ctx context.Context, account *A
 	}
 	setOpenAIChatGPTAccountHeaders(req.Header, account)
 	enforceCodexIdentityHeadersWithUA(req.Header, account.GetOpenAIUserAgent())
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 
 	resp, err := s.doOpenAIUpstream(req, proxyURL, account)
 	if err != nil {

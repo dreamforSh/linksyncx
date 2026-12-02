@@ -229,7 +229,11 @@ func TestSynthesizeAntigravityCatalogBody_OmitsUnknownReasoning(t *testing.T) {
 
 	_, metadata, err := extractUpstreamModelCatalog(body, false)
 	require.NoError(t, err)
-	require.False(t, upstreamModelMetadataIsComplete(metadata["claude-opus-4-8"]))
+	// supportsThinking 原样带入合成目录后，可配置思考预算的裸模型按上游规则推导出 low/medium/high，
+	// 能力已完整，不再需要 models.dev 猜测。
+	require.True(t, upstreamModelMetadataIsComplete(metadata["claude-opus-4-8"]))
+	require.Equal(t, []string{"low", "medium", "high"}, metadata["claude-opus-4-8"].SupportedReasoningLevels)
+	require.Equal(t, "high", metadata["claude-opus-4-8"].DefaultReasoningLevel)
 	flash, ok := metadata["gemini-3-flash"]
 	require.True(t, ok)
 	require.Nil(t, flash.Reasoning)

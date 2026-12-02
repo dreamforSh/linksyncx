@@ -41,13 +41,13 @@ func TestImportCodexSessionsRandomizeDeviceProfile(t *testing.T) {
 	// 已固定设备的账号重复导入时不换设备。
 	require.Equal(t, pinnedUA, svc.updatedAccounts[0].input.Credentials["user_agent"])
 	bareUA, _ := svc.updatedAccounts[1].input.Credentials["user_agent"].(string)
-	require.True(t, strings.HasPrefix(bareUA, "codex-tui/"), bareUA)
+	require.True(t, strings.HasPrefix(bareUA, "codex_cli_rs/"), bareUA)
 
 	require.Len(t, svc.createdAccounts, 2)
 	first, _ := svc.createdAccounts[0].Credentials["user_agent"].(string)
 	second, _ := svc.createdAccounts[1].Credentials["user_agent"].(string)
-	require.True(t, strings.HasPrefix(first, "codex-tui/"), first)
-	require.True(t, strings.HasPrefix(second, "codex-tui/"), second)
+	require.True(t, strings.HasPrefix(first, "codex_cli_rs/"), first)
+	require.True(t, strings.HasPrefix(second, "codex_cli_rs/"), second)
 	require.NotEqual(t, first, second)
 }
 

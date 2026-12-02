@@ -77,7 +77,7 @@ func (s *OpenAIGatewayService) authorizePerplexityImageUpload(ctx context.Contex
 	}
 	creds.SetFetchStyleHeaders(req.Header, "application/json")
 	// Only the authenticated Perplexity request may inherit account overrides.
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	resp, err := sendPerplexityAuthenticated(s.httpUpstream, s.accountRepo, account, req, s.resolvePerplexityTLSProfile(account))
 	if err != nil {
 		if resp != nil && resp.Body != nil {
