@@ -36,7 +36,7 @@ import (
 const (
 	claudeAPIURL            = "https://api.anthropic.com/v1/messages?beta=true"
 	claudeAPICountTokensURL = "https://api.anthropic.com/v1/messages/count_tokens?beta=true"
-	stickySessionTTL        = time.Hour // 粘性会话TTL
+	stickySessionTTL        = time.Hour // 粘性会话TTL（Antigravity 账号另见 antigravityStickySessionTTL，默认 24h）
 	defaultMaxLineSize      = 500 * 1024 * 1024
 	// Canonical Claude Code banner. Keep it EXACT (no trailing whitespace/newlines)
 	// to match real Claude CLI traffic as closely as possible. When we need a visual
@@ -937,6 +937,9 @@ type GatewayService struct {
 	tlsFPProfileService   *TLSFingerprintProfileService
 	balanceNotifyService  *BalanceNotifyService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
+
+	// stickyPlatforms 记录 accountID -> platform，供粘性绑定按账号平台选择 TTL（见 antigravity_sticky_session.go）。
+	stickyPlatforms sync.Map
 }
 
 // NewGatewayService creates a new GatewayService
@@ -1106,7 +1109,7 @@ func (s *GatewayService) BindStickySession(ctx context.Context, groupID *int64, 
 	if sessionHash == "" || accountID <= 0 || s.cache == nil {
 		return nil
 	}
-	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, stickySessionTTL)
+	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, s.stickySessionTTLForAccountID(ctx, accountID))
 }
 
 // BindStickySessionUnlessRebound writes the terminal session -> account binding
@@ -1120,7 +1123,7 @@ func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, gro
 		return nil
 	}
 	if cache, ok := s.cache.(GatewayStickySessionCompareCache); ok {
-		_, err := cache.CompareAndBindSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, replaceableAccountIDs, stickySessionTTL)
+		_, err := cache.CompareAndBindSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, replaceableAccountIDs, s.stickySessionTTLForAccountID(ctx, accountID))
 		return err
 	}
 	return s.BindStickySession(ctx, groupID, sessionHash, accountID)

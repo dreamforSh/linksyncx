@@ -228,8 +228,6 @@
               :auth-mode="getOpenAIAuthMode(account)"
               :plan-type="getAccountPlanType(account)"
               :privacy-mode="getAccountPrivacyMode(account)"
-              :tier-label="getAntigravityTierLabel(account)"
-              :tier-class="getAntigravityTierClass(account)"
               :compact-meta="getOpenAICompactMeta(account)"
               :compact-title="getOpenAICompactTitle(account)"
               :groups="accountGroupsForRow(account)"
@@ -349,12 +347,6 @@
                   :plan-type="getAccountPlanType(row)"
                   :privacy-mode="getAccountPrivacyMode(row)"
                   :subscription-expires-at="row.credentials?.subscription_expires_at || row.parent_subscription_expires_at" />
-                <span
-                  v-if="getAntigravityTierLabel(row)"
-                  :class="['inline-block rounded px-1.5 py-0.5 text-[10px] font-medium', getAntigravityTierClass(row)]"
-                >
-                  {{ getAntigravityTierLabel(row) }}
-                </span>
               </div>
               <div
                 v-if="getOpenAICompactMeta(row)"
@@ -690,6 +682,7 @@ import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { clashErrorMessage } from '@/utils/clash'
 import { sanitizeUrl } from '@/utils/url'
+import { antigravityTierIdFromExtra } from '@/utils/planType'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
 import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, GroupKind, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot, ClashExitList } from '@/types'
@@ -1992,6 +1985,11 @@ function getAccountPlanType(row: any): string | undefined {
     // Perplexity 的订阅档位来自会话快照（维护任务定期刷新 extra.perplexity_quota_snapshot）。
     return firstNonBlankString(row.extra?.perplexity_quota_snapshot?.session?.subscription_tier, row.credentials?.plan_type)
   }
+  if (row.platform === 'antigravity') {
+    // loadCodeAssist 的档位 ID 能区分 Ultra 5x（g1-ultra-lite-tier）与 Ultra 20x（g1-ultra-tier），
+    // 凭证 plan_type 只有归一化的 Free/Pro/Ultra，作为回退。
+    return firstNonBlankString(antigravityTierIdFromExtra(row.extra), row.credentials?.plan_type, row.parent_plan_type)
+  }
   if (row.platform === 'codebuddy') {
     // CodeBuddy 的订阅挡位登记在凭证的 account_type（personal/ultimate/exclusive），不走通用 plan_type。
     return firstNonBlankString(row.credentials?.account_type, row.credentials?.plan_type, row.parent_plan_type)
@@ -2012,30 +2010,6 @@ function getOpenAIAuthMode(row: any): string | undefined {
   if (!row || row.platform !== 'openai' || row.type !== 'oauth') return undefined
   const authMode = row.credentials?.auth_mode
   return typeof authMode === 'string' && authMode.trim() ? authMode : undefined
-}
-
-// Antigravity 订阅等级辅助函数
-function getAntigravityTierFromRow(row: any): string | null {
-  if (row.platform !== 'antigravity') return null
-  const extra = row.extra as Record<string, unknown> | undefined
-  if (!extra) return null
-  const lca = extra.load_code_assist as Record<string, unknown> | undefined
-  if (!lca) return null
-  const paid = lca.paidTier as Record<string, unknown> | undefined
-  if (paid && typeof paid.id === 'string') return paid.id
-  const current = lca.currentTier as Record<string, unknown> | undefined
-  if (current && typeof current.id === 'string') return current.id
-  return null
-}
-
-function getAntigravityTierLabel(row: any): string | null {
-  const tier = getAntigravityTierFromRow(row)
-  switch (tier) {
-    case 'free-tier': return t('admin.accounts.tier.free')
-    case 'g1-pro-tier': return t('admin.accounts.tier.pro')
-    case 'g1-ultra-tier': return t('admin.accounts.tier.ultra')
-    default: return null
-  }
 }
 
 // 账号显示邮箱:优先账号自身(extra/credentials),影子账号回退母账号 parent_email。
@@ -2095,16 +2069,6 @@ function getOpenAICompactTitle(row: any): string {
   const label = getOpenAICompactMeta(row)?.label || ''
   if (!checkedAt) return label
   return `${label} | ${t('admin.accounts.openai.compactLastChecked')}: ${formatDateTime(new Date(checkedAt))}`
-}
-
-function getAntigravityTierClass(row: any): string {
-  const tier = getAntigravityTierFromRow(row)
-  switch (tier) {
-    case 'free-tier': return 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
-    case 'g1-pro-tier': return 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300'
-    case 'g1-ultra-tier': return 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300'
-    default: return ''
-  }
 }
 
 // All available columns

@@ -610,7 +610,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 								"result", "slot_acquired",
 							)
 							if s.cache != nil {
-								_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), sessionHash, stickySessionTTL)
+								_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), sessionHash, s.stickySessionTTLForAccount(account))
 							}
 							return s.newSelectionResult(ctx, account, true, result.ReleaseFunc, nil)
 						}
@@ -762,13 +762,15 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 		}
 
-		// 分层过滤选择：优先级 → 限流快照无压力 →（可选）最早重置 → 负载率 → LRU
+		// 分层过滤选择：优先级 → 限流快照无压力 → Antigravity 额度余量 →（可选）最早重置 → 负载率 → LRU
 		now := time.Now()
 		for len(available) > 0 {
 			// 1. 取优先级最小的集合
 			candidates := filterByMinPriority(available)
 			// 1.5 同优先级里优先没有预警 / 宽限区 / 低优先级通道信号的账号（只影响新对话选号）
 			candidates = filterByClaudeRateLimitHealth(candidates, now)
+			// 1.6 同优先级里优先额度余量充足的 Antigravity 账号（软偏好，见 antigravity_quota_headroom.go）
+			candidates = filterByAntigravityQuotaHeadroom(candidates, requestedModel, now)
 			// 2. （可选）use-it-or-lose-it：优先选用会话窗口最早重置的账号
 			if cfg.PreferSoonestReset {
 				candidates = filterBySoonestReset(candidates)
@@ -1640,6 +1642,7 @@ func (s *GatewayService) newSelectionResult(ctx context.Context, account *Accoun
 		}
 		return nil, err
 	}
+	s.rememberStickyAccountPlatform(hydrated)
 	return attachSelectionProfitGate(ctx, &AccountSelectionResult{
 		Account:     hydrated,
 		Acquired:    acquired,

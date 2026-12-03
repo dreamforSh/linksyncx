@@ -373,37 +373,44 @@
         {{ error }}
       </div>
 
-      <!-- Real 5-hour and weekly windows per quota group (retrieveUserQuotaSummary) -->
-      <div v-else-if="antigravityQuotaGroupBars.length > 0" class="space-y-1">
-        <UsageProgressBar
-          v-for="bar in antigravityQuotaGroupBars"
-          :key="bar.key"
-          :label="bar.label"
-          :title="bar.title"
-          :utilization="bar.utilization"
-          :resets-at="bar.resetsAt"
-          :color="bar.color"
-        />
-
-        <div v-if="aiCreditsDisplay" class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-          💳 {{ t('admin.accounts.aiCreditsBalance') }}: {{ aiCreditsDisplay }}
+      <!--
+        配额分组（retrieveUserQuotaSummary 汇总，或按共享剩余比例推导的模型分组）。按模型族分段，
+        段内每个窗口一条进度条，窗口标签与配色和 Codex 一致（5h 靛蓝 / 7d 翠绿）。
+      -->
+      <div v-else-if="antigravityQuotaSections.length > 0" class="space-y-1" data-testid="antigravity-quota-sections">
+        <div
+          v-for="section in antigravityQuotaSections"
+          :key="section.key"
+          class="space-y-0.5"
+          :title="section.tooltip || undefined"
+          data-testid="antigravity-quota-section"
+        >
+          <div
+            v-if="section.showHeader"
+            class="flex items-center gap-1 text-[9px] font-medium leading-3 text-gray-500 dark:text-gray-400"
+            data-testid="antigravity-quota-section-title"
+          >
+            <span :class="['h-1.5 w-1.5 shrink-0 rounded-full', section.dotClass]" aria-hidden="true"></span>
+            <span class="max-w-[140px] truncate">{{ section.title }}</span>
+          </div>
+          <UsageProgressBar
+            v-for="bar in section.bars"
+            :key="bar.key"
+            :label="bar.label"
+            :utilization="bar.utilization"
+            :resets-at="bar.resetsAt"
+            :window-stats="bar.windowStats"
+            :estimated-total-cost="bar.estimatedTotalCost"
+            :color="bar.color"
+            :label-width="bar.labelWidth"
+            :show-now-when-idle="true"
+          />
         </div>
-      </div>
 
-      <!-- Usage data from API -->
-      <div v-else-if="hasAntigravityQuotaGroups" class="space-y-1">
-        <UsageProgressBar
-          v-for="(group, index) in antigravityQuotaGroups"
-          :key="`${group.label}-${index}`"
-          :label="group.label"
-          :utilization="quotaGroupUtilization(group.remaining_fraction)"
-          :resets-at="group.reset_time || null"
-          :window-stats="group.window_stats"
-          :estimated-total-cost="quotaGroupEstimatedCost(group)"
-          :color="quotaGroupColor(index)"
-          label-width="auto"
-        />
-
+        <div v-if="antigravityQuotaObservedAt" class="text-[10px] text-gray-500 dark:text-gray-400">
+          {{ t('admin.accounts.usageWindow.quotaObservedAt') }}
+          <time :datetime="antigravityQuotaObservedAt">{{ formatDateTime(antigravityQuotaObservedAt) }}</time>
+        </div>
         <div v-if="aiCreditsDisplay" class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
           💳 {{ t('admin.accounts.aiCreditsBalance') }}: {{ aiCreditsDisplay }}
         </div>
@@ -904,6 +911,7 @@ import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
 import { formatCompactNumber, formatDateTime } from '@/utils/format'
 import { isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
 import { supportsAccountQuota } from '@/utils/accountQuota'
+import { antigravityPlanBadgeClass, antigravityPlanTypeLabel, antigravityTierIdFromExtra } from '@/utils/planType'
 import PerplexityUsageDetails from './PerplexityUsageDetails.vue'
 import CodeBuddyCreditsCell from './CodeBuddyCreditsCell.vue'
 import UsageProgressBar from './UsageProgressBar.vue'
@@ -1133,46 +1141,109 @@ const isAntigravityFamilyQuotaGroup = (group: unknown): group is AntigravityFami
   return typeof candidate.label === 'string' && typeof candidate.remaining_fraction === 'number'
 }
 
-// The summary reports each group's real 5-hour and weekly window. When present it replaces the
-// per-model bars below, which show only whichever window is tighter for each model.
-const antigravityQuotaGroupBars = computed(() => {
-  const groups = rawAntigravityQuotaGroups.value.filter(isAntigravitySummaryQuotaGroup)
-  if (groups.length === 0) return []
-  const bars: Array<{
-    key: string
-    label: string
-    title: string
-    utilization: number
-    resetsAt: string | null
-    color: 'indigo' | 'emerald' | 'purple' | 'amber'
-  }> = []
-  for (const group of groups) {
-    // 'gemini' = Gemini models, 'gemini-argon-wtu' = the separate Argon quota of Pro plans,
-    // '3p' (or anything else) = Antigravity's Claude and GPT models.
-    const family = group.key === 'gemini' ? 'Gemini' : group.key.startsWith('gemini-argon') ? 'Argon' : 'Other'
-    for (const window of group.windows || []) {
-      const weekly = window.window === 'weekly'
-      const labelKey = `admin.accounts.usageWindow.antigravity${family}${weekly ? 'Weekly' : '5h'}`
-      const color: 'indigo' | 'emerald' | 'purple' | 'amber' =
-        family === 'Gemini' ? (weekly ? 'indigo' : 'emerald') : family === 'Argon' ? 'indigo' : weekly ? 'purple' : 'amber'
-      bars.push({
-        key: `${group.key}-${window.window}`,
-        label: t(labelKey),
-        title: group.name ?? '',
-        utilization: Math.round(window.utilization ?? 0),
-        resetsAt: window.resets_at ?? null,
-        color
-      })
-    }
-  }
-  return bars
-})
-
 // ===== Antigravity quota from API (usageInfo.antigravity_quota) =====
 
-const quotaGroupColors = ['indigo', 'emerald', 'purple', 'amber'] as const
+type AntigravityQuotaBarColor = 'indigo' | 'emerald' | 'purple' | 'amber'
+type AntigravityQuotaFamily = 'gemini' | 'thirdParty' | 'argon' | 'image' | 'other'
 
-const quotaGroupColor = (index: number) => quotaGroupColors[index % quotaGroupColors.length]
+interface AntigravityQuotaBar {
+  key: string
+  label: string
+  utilization: number
+  resetsAt: string | null
+  windowStats: WindowStats | null
+  estimatedTotalCost: number | null
+  color: AntigravityQuotaBarColor
+  labelWidth: 'fixed' | 'auto'
+  windowOrder: number
+}
+
+interface AntigravityQuotaSection {
+  key: string
+  family: AntigravityQuotaFamily
+  title: string
+  tooltip: string
+  showHeader: boolean
+  dotClass: string
+  bars: AntigravityQuotaBar[]
+}
+
+const antigravityFamilyOrder: Record<AntigravityQuotaFamily, number> = {
+  gemini: 0,
+  thirdParty: 1,
+  argon: 2,
+  image: 3,
+  other: 4
+}
+
+const antigravityFamilyDotClass: Record<AntigravityQuotaFamily, string> = {
+  gemini: 'bg-emerald-500',
+  thirdParty: 'bg-purple-500',
+  argon: 'bg-indigo-500',
+  image: 'bg-amber-500',
+  other: 'bg-gray-400'
+}
+
+// 窗口未知、整段只有一条进度条时，标签本身就是分组名，用模型族配色区分。
+const antigravityFamilyBarColor: Record<AntigravityQuotaFamily, AntigravityQuotaBarColor> = {
+  gemini: 'emerald',
+  thirdParty: 'purple',
+  argon: 'indigo',
+  image: 'amber',
+  other: 'indigo'
+}
+
+const classifyAntigravityModel = (text: string): AntigravityQuotaFamily | null => {
+  const lower = text.toLowerCase()
+  if (lower.includes('argon')) return 'argon'
+  if (lower.includes('image')) return 'image'
+  if (lower.includes('claude') || lower.includes('gpt') || lower.includes('opus') || lower.includes('sonnet') || lower === '3p') {
+    return 'thirdParty'
+  }
+  if (lower.includes('gemini')) return 'gemini'
+  return null
+}
+
+// 先看分组名（上游桶的显示名），再看成员模型：全是 Claude/GPT 归第三方，Gemini 文本与图片混合归 Gemini。
+const classifyAntigravityFamily = (label: string, models: string[] = []): AntigravityQuotaFamily => {
+  const byLabel = classifyAntigravityModel(label)
+  if (byLabel) return byLabel
+  const families = new Set(
+    models.map(classifyAntigravityModel).filter((family): family is AntigravityQuotaFamily => family !== null)
+  )
+  if (families.size === 1) return [...families][0]
+  if (families.size === 2 && families.has('gemini') && families.has('image')) return 'gemini'
+  return 'other'
+}
+
+// 窗口标识 → 展示标签、排序与配色；与 Codex 单元格一致使用 5h / 7d 字面量。
+const antigravityWindowMeta = (
+  window?: string | null
+): { label: string; order: number; color: AntigravityQuotaBarColor } | null => {
+  const normalized = (window || '').trim().toLowerCase()
+  switch (normalized) {
+    case '':
+      return null
+    case '5h':
+    case '5_hour':
+    case 'five_hour':
+      return { label: '5h', order: 0, color: 'indigo' }
+    case 'daily':
+    case 'one_day':
+    case '1d':
+    case '24h':
+      return { label: '24h', order: 1, color: 'amber' }
+    case 'weekly':
+    case 'seven_day':
+    case '7d':
+      return { label: '7d', order: 2, color: 'emerald' }
+    default:
+      return { label: (window || '').trim(), order: 3, color: 'purple' }
+  }
+}
+
+const antigravityFamilyTitle = (family: AntigravityQuotaFamily, fallback: string) =>
+  family === 'other' ? fallback : t(`admin.accounts.usageWindow.antigravityFamily.${family}`)
 
 const quotaGroupUtilization = (remainingFraction: number) => {
   if (typeof remainingFraction !== 'number' || Number.isNaN(remainingFraction)) return 0
@@ -1185,9 +1256,74 @@ const quotaGroupEstimatedCost = (group: AntigravityFamilyQuotaGroup): number | n
   return estimateTotalCost((1 - group.remaining_fraction) * 100, group.window_stats)
 }
 
-const antigravityQuotaGroups = computed(() => rawAntigravityQuotaGroups.value.filter(isAntigravityFamilyQuotaGroup))
+// 两种分组形态统一成「模型族分段 → 窗口进度条」：summary 形态每组自带 5h / 周窗口；
+// 推导形态同名桶（同一显示名的不同窗口）并入一段，窗口未知的单桶保持一行、标签即分组名。
+const antigravityQuotaSections = computed<AntigravityQuotaSection[]>(() => {
+  const sections = new Map<string, AntigravityQuotaSection>()
+  const ensureSection = (key: string, family: AntigravityQuotaFamily, title: string, tooltip: string) => {
+    let section = sections.get(key)
+    if (!section) {
+      section = { key, family, title, tooltip, showHeader: true, dotClass: antigravityFamilyDotClass[family], bars: [] }
+      sections.set(key, section)
+    }
+    return section
+  }
 
-const hasAntigravityQuotaGroups = computed(() => antigravityQuotaGroups.value.length > 0)
+  for (const group of rawAntigravityQuotaGroups.value) {
+    if (isAntigravitySummaryQuotaGroup(group)) {
+      // 'gemini' = Gemini 模型，'gemini-argon-wtu' = Pro 套餐单独的 Argon 配额，其余（'3p'）= Claude / GPT。
+      const family: AntigravityQuotaFamily =
+        group.key === 'gemini' ? 'gemini' : group.key.startsWith('gemini-argon') ? 'argon' : 'thirdParty'
+      const name = group.name ?? group.key
+      const section = ensureSection(`summary:${group.key}`, family, antigravityFamilyTitle(family, name), name)
+      for (const window of group.windows || []) {
+        const meta = antigravityWindowMeta(window.window)
+        section.bars.push({
+          key: `${group.key}-${window.window}`,
+          label: meta?.label ?? window.window,
+          utilization: Math.round(window.utilization ?? 0),
+          resetsAt: window.resets_at ?? null,
+          windowStats: null,
+          estimatedTotalCost: null,
+          color: meta?.color ?? antigravityFamilyBarColor[family],
+          labelWidth: 'fixed',
+          windowOrder: meta?.order ?? 4
+        })
+      }
+    } else if (isAntigravityFamilyQuotaGroup(group)) {
+      const family = classifyAntigravityFamily(group.label, group.models)
+      const models = (group.models || []).join(', ')
+      const tooltip = models && models !== group.label ? `${group.label} · ${models}` : group.label
+      const section = ensureSection(`group:${group.label}`, family, group.label, tooltip)
+      const meta = antigravityWindowMeta(group.window)
+      section.bars.push({
+        key: `${group.label}-${group.window || section.bars.length}`,
+        label: meta?.label ?? group.label,
+        utilization: quotaGroupUtilization(group.remaining_fraction),
+        resetsAt: group.reset_time || null,
+        windowStats: group.window_stats ?? null,
+        estimatedTotalCost: quotaGroupEstimatedCost(group),
+        color: meta?.color ?? antigravityFamilyBarColor[family],
+        labelWidth: meta ? 'fixed' : 'auto',
+        windowOrder: meta?.order ?? 4
+      })
+    }
+  }
+
+  const result = [...sections.values()]
+  for (const section of result) {
+    section.bars.sort((a, b) => a.windowOrder - b.windowOrder)
+    // 只有一条未知窗口的进度条时，分组名已经是进度条标签，不再重复一行标题。
+    if (section.bars.length === 1 && section.bars[0].labelWidth === 'auto') {
+      section.showHeader = false
+    }
+  }
+  return result.sort(
+    (a, b) => antigravityFamilyOrder[a.family] - antigravityFamilyOrder[b.family] || a.title.localeCompare(b.title)
+  )
+})
+
+const antigravityQuotaObservedAt = computed(() => usageInfo.value?.updated_at || null)
 
 // 检查是否有从 API 获取的配额数据
 const hasAntigravityQuotaFromAPI = computed(() => {
@@ -1262,26 +1398,14 @@ const aiCreditsDisplay = computed(() => {
   return total.toFixed(0)
 })
 
-// Antigravity 账户类型（从 load_code_assist 响应中提取）
+// Antigravity 账户类型：优先 load_code_assist 的档位 ID（能区分 Ultra 5x / 20x），
+// 其次凭证里归一化的 plan_type。
 const antigravityTier = computed(() => {
-  const extra = props.account.extra as Record<string, unknown> | undefined
-  if (!extra) return null
-
-  const loadCodeAssist = extra.load_code_assist as Record<string, unknown> | undefined
-  if (!loadCodeAssist) return null
-
-  // 优先取 paidTier，否则取 currentTier
-  const paidTier = loadCodeAssist.paidTier as Record<string, unknown> | undefined
-  if (paidTier && typeof paidTier.id === 'string') {
-    return paidTier.id
-  }
-
-  const currentTier = loadCodeAssist.currentTier as Record<string, unknown> | undefined
-  if (currentTier && typeof currentTier.id === 'string') {
-    return currentTier.id
-  }
-
-  return null
+  if (props.account.platform !== 'antigravity') return null
+  const tierId = antigravityTierIdFromExtra(props.account.extra)
+  if (tierId) return tierId
+  const planType = props.account.credentials?.plan_type
+  return typeof planType === 'string' && planType.trim() ? planType.trim() : null
 })
 
 // Gemini 账户类型（从 credentials 中提取）
@@ -1657,33 +1781,11 @@ const grokRetryAfterLabel = computed(() => {
   return `${minutes}m`
 })
 
-// 账户类型显示标签
-const antigravityTierLabel = computed(() => {
-  switch (antigravityTier.value) {
-    case 'free-tier':
-      return t('admin.accounts.tier.free')
-    case 'g1-pro-tier':
-      return t('admin.accounts.tier.pro')
-    case 'g1-ultra-tier':
-      return t('admin.accounts.tier.ultra')
-    default:
-      return null
-  }
-})
+// 账户类型显示标签：Ultra Lite → Ultra 5x，Ultra → Ultra 20x（只改展示，不改上游原始值）
+const antigravityTierLabel = computed(() => antigravityPlanTypeLabel(antigravityTier.value) || null)
 
-// 账户类型徽章样式
-const antigravityTierClass = computed(() => {
-  switch (antigravityTier.value) {
-    case 'free-tier':
-      return 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
-    case 'g1-pro-tier':
-      return 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300'
-    case 'g1-ultra-tier':
-      return 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300'
-    default:
-      return ''
-  }
-})
+// 账户类型徽章样式（与账号列表的套餐徽章同色）
+const antigravityTierClass = computed(() => antigravityPlanBadgeClass(antigravityTier.value))
 
 // 检测账户是否有不合格状态（ineligibleTiers）
 const hasIneligibleTiers = computed(() => {

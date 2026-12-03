@@ -1301,6 +1301,8 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 			return degraded, nil
 		}
 
+		// 先于 enrichUsageWithAccountError 记录：额度余量只取上游真实返回，不受账号本地错误标记影响。
+		recordAntigravityQuotaHeadroom(account.ID, fetchResult.UsageInfo, time.Now())
 		enrichUsageWithAccountError(fetchResult.UsageInfo, account)
 		s.cache.antigravityCache.Store(account.ID, &antigravityUsageCache{
 			usageInfo: fetchResult.UsageInfo,

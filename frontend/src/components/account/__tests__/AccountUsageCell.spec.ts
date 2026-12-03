@@ -768,16 +768,80 @@ describe('AccountUsageCell', () => {
     await flushPromises()
 
     const bars = wrapper.findAll('.usage-bar').map((bar) => bar.text())
+    // Window labels match the Codex cell (5h / 7d); each model family gets its own titled section.
     expect(bars).toEqual([
-      'admin.accounts.usageWindow.antigravityGemini5h|60|2026-11-04T20:52:48Z',
-      'admin.accounts.usageWindow.antigravityGeminiWeekly|25|2026-11-11T15:52:48Z',
-      'admin.accounts.usageWindow.antigravityOther5h|0|',
-      'admin.accounts.usageWindow.antigravityOtherWeekly|10|2026-11-11T15:52:48Z',
-      // Pro plans' separate Argon quota is its own row, not a second Claude/GPT week.
-      'admin.accounts.usageWindow.antigravityArgonWeekly|20|2026-11-11T17:11:15Z'
+      '5h|60|2026-11-04T20:52:48Z',
+      '7d|25|2026-11-11T15:52:48Z',
+      '5h|0|',
+      '7d|10|2026-11-11T15:52:48Z',
+      // Pro plans' separate Argon quota is its own section, not a second Claude/GPT week.
+      '7d|20|2026-11-11T17:11:15Z'
+    ])
+    const titles = wrapper.findAll('[data-testid="antigravity-quota-section-title"]').map((title) => title.text())
+    expect(titles).toEqual([
+      'admin.accounts.usageWindow.antigravityFamily.gemini',
+      'admin.accounts.usageWindow.antigravityFamily.thirdParty',
+      'admin.accounts.usageWindow.antigravityFamily.argon'
     ])
     // The per-model figure (one tighter window per model) is not shown next to the real windows.
     expect(wrapper.text()).not.toContain('gemini3Flash')
+  })
+
+  it('Antigravity 推导分组按模型族分段，同名桶的多个窗口并入一段并按 5h → 7d 排序', async () => {
+    getUsage.mockResolvedValue({
+      updated_at: '2026-12-02T08:00:00Z',
+      antigravity_quota_groups: [
+        { label: 'Gemini Models', models: ['gemini-3-flash'], remaining_fraction: 0.6, reset_time: '2026-12-09T08:00:00Z', window: 'weekly' },
+        { label: 'Claude and GPT models', models: ['claude-opus-4-8'], remaining_fraction: 0.1, reset_time: '2026-12-02T12:00:00Z', window: 'five_hour' },
+        { label: 'Gemini Models', models: ['gemini-3-flash'], remaining_fraction: 0.9, reset_time: '2026-12-02T11:00:00Z', window: 'five_hour' }
+      ]
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 1007, platform: 'antigravity', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color', 'labelWidth'],
+            template: '<div class="usage-bar">{{ label }}|{{ color }}|{{ labelWidth }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+    await flushPromises()
+
+    const sections = wrapper.findAll('[data-testid="antigravity-quota-section"]')
+    expect(sections).toHaveLength(2)
+    expect(sections[0].find('[data-testid="antigravity-quota-section-title"]').text()).toBe('Gemini Models')
+    expect(sections[0].findAll('.usage-bar').map((bar) => bar.text())).toEqual(['5h|indigo|fixed|10', '7d|emerald|fixed|40'])
+    expect(sections[1].find('[data-testid="antigravity-quota-section-title"]').text()).toBe('Claude and GPT models')
+    expect(sections[1].attributes('title')).toContain('claude-opus-4-8')
+    expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservedAt')
+  })
+
+  it.each([
+    ['g1-ultra-lite-tier', 'Ultra 5x'],
+    ['g1-ultra-tier', 'Ultra 20x'],
+    ['g1-pro-tier', 'Pro'],
+    ['free-tier', 'Free']
+  ])('Antigravity 档位 %s 显示为 %s', async (tierId, label) => {
+    getUsage.mockResolvedValue({})
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({
+          id: 1008,
+          platform: 'antigravity',
+          type: 'oauth',
+          extra: { load_code_assist: { paidTier: { id: tierId } } }
+        })
+      },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain(label)
   })
 
   it('Antigravity query button refreshes past the server cache', async () => {

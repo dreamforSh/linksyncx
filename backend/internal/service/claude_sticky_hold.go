@@ -452,7 +452,7 @@ func (s *GatewayService) selectBoundClaudeAccount(ctx context.Context, stickyAcc
 	if err == nil && result.Acquired {
 		env.registerSession(account)
 		if s.cache != nil {
-			_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(env.groupID), env.sessionHash, stickySessionTTL)
+			_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(env.groupID), env.sessionHash, s.stickySessionTTLForAccount(account))
 		}
 		selection, selErr := s.newSelectionResult(ctx, account, true, result.ReleaseFunc, nil)
 		return selection, selErr, true

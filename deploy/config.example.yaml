@@ -574,6 +574,11 @@ gateway:
   # GATEWAY_ANTIGRAVITY_FALLBACK_COOLDOWN_SECONDS, when set to a positive value, overrides it in seconds.
   # Antigravity 上游 429 未带重置时间时的冷却分钟数；环境变量 GATEWAY_ANTIGRAVITY_FALLBACK_COOLDOWN_SECONDS 为正数时按秒覆盖。
   antigravity_fallback_cooldown_minutes: 1
+  # Antigravity sticky session TTL (seconds). One session keeps hitting the same account for this long,
+  # migrating only when that account is unavailable; each hit refreshes it. Default 86400 (24h); 0 = default.
+  # Antigravity 粘性会话 TTL（秒）：同一会话在该时长内固定命中同一账号，账号不可用时才迁移，每次命中刷新。
+  # 默认 86400（24 小时）；0 使用默认值。
+  antigravity_sticky_session_ttl_seconds: 86400
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180

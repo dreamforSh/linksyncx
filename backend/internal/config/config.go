@@ -1279,6 +1279,10 @@ type GatewayConfig struct {
 	AntigravityGeminiOmitIncludeThoughts bool `mapstructure:"antigravity_gemini_omit_include_thoughts"`
 	// Antigravity 429 fallback 限流时间（分钟），解析重置时间失败时使用
 	AntigravityFallbackCooldownMinutes int `mapstructure:"antigravity_fallback_cooldown_minutes"`
+	// AntigravityStickySessionTTLSeconds: Antigravity 账号的 session_hash -> account_id 粘连 TTL（秒）。
+	// 默认 86400（24 小时）：同一会话在一天内固定命中同一账号，账号不可用时才迁移；
+	// 每次命中刷新 TTL。配置方式与 Codex 的 gateway.openai_ws.sticky_session_ttl_seconds 一致。
+	AntigravityStickySessionTTLSeconds int `mapstructure:"antigravity_sticky_session_ttl_seconds"`
 	// Antigravity stream limits are in seconds; zero uses the bounded defaults.
 	AntigravityStreamWriteTimeout int `mapstructure:"antigravity_stream_write_timeout"`
 	AntigravityStreamDrainTimeout int `mapstructure:"antigravity_stream_drain_timeout"`
@@ -2765,6 +2769,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.image_concurrency.max_waiting_requests", 100)
 	viper.SetDefault("gateway.antigravity_gemini_omit_include_thoughts", false)
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
+	viper.SetDefault("gateway.antigravity_sticky_session_ttl_seconds", 86400)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived
@@ -3857,6 +3862,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.OpenAIWS.StickySessionTTLSeconds <= 0 {
 		return fmt.Errorf("gateway.openai_ws.sticky_session_ttl_seconds must be positive")
+	}
+	if c.Gateway.AntigravityStickySessionTTLSeconds < 0 {
+		return fmt.Errorf("gateway.antigravity_sticky_session_ttl_seconds must be non-negative")
 	}
 	if c.Gateway.OpenAIWS.StickyResponseIDTTLSeconds <= 0 {
 		return fmt.Errorf("gateway.openai_ws.sticky_response_id_ttl_seconds must be positive")

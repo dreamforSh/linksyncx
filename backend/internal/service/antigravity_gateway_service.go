@@ -26,10 +26,9 @@ import (
 )
 
 const (
-	antigravityStickySessionTTL = time.Hour
-	antigravityMaxRetries       = 3
-	antigravityRetryBaseDelay   = 1 * time.Second
-	antigravityRetryMaxDelay    = 16 * time.Second
+	antigravityMaxRetries     = 3
+	antigravityRetryBaseDelay = 1 * time.Second
+	antigravityRetryMaxDelay  = 16 * time.Second
 
 	// 限流相关常量
 	// antigravityRateLimitThreshold 限流等待/切换阈值

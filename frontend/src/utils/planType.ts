@@ -94,3 +94,73 @@ export function claudePlanTypeLabel(value?: string | null): string {
       return ''
   }
 }
+
+/**
+ * Antigravity 订阅档位 → 展示标签。输入可以是 loadCodeAssist 的档位 ID（paidTier / currentTier，
+ * 如 `g1-ultra-lite-tier`），也可以是凭证里归一化后的 plan_type（Free / Pro / Ultra），
+ * 或旧记录里直接保存的档位 ID / 显示名。只改展示，不改动与上游交互的原始值：
+ * Ultra Lite（g1-ultra-lite-tier）显示为 Ultra 5x，完整 Ultra（g1-ultra-tier）显示为 Ultra 20x；
+ * 只有归一化的 "Ultra" 而不知道具体档位时保持 Ultra。未知档位返回空串，由调用方回退为原始值。
+ */
+export function antigravityPlanTypeLabel(value?: string | null): string {
+  const key = normalizePlanType(value)
+  switch (key) {
+    case '':
+    case 'abnormal':
+      return ''
+    case 'freetier':
+    case 'free':
+      return 'Free'
+    case 'g1protier':
+    case 'pro':
+      return 'Pro'
+    case 'g1ultralitetier':
+    case 'ultralite':
+    case 'ultra5x':
+      return 'Ultra 5x'
+    case 'g1ultratier':
+    case 'ultra20x':
+      return 'Ultra 20x'
+    case 'ultra':
+      return 'Ultra'
+  }
+  // Google 后续新增的细分档位（g1-ultra-*-tier / g1-pro-*-tier）归入对应大类。
+  if (/^g1ultra.*lite.*tier$/.test(key)) return 'Ultra 5x'
+  if (/^g1ultra.*tier$/.test(key)) return 'Ultra'
+  if (/^g1pro.*tier$/.test(key)) return 'Pro'
+  return ''
+}
+
+/** Antigravity 档位徽章配色：Ultra 20x 最醒目，Ultra 5x 次之，Pro 蓝色，Free 灰色。 */
+export function antigravityPlanBadgeClass(value?: string | null): string {
+  switch (antigravityPlanTypeLabel(value)) {
+    case 'Ultra 20x':
+      return 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/30 dark:text-fuchsia-300'
+    case 'Ultra 5x':
+    case 'Ultra':
+      return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'
+    case 'Pro':
+      return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+    case 'Free':
+      return 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+    default:
+      return ''
+  }
+}
+
+/** 从 Antigravity 账号的 extra.load_code_assist 取档位 ID（paidTier 优先，其次 currentTier）。 */
+export function antigravityTierIdFromExtra(extra: unknown): string | null {
+  if (!extra || typeof extra !== 'object') return null
+  const lca = (extra as Record<string, unknown>).load_code_assist
+  if (!lca || typeof lca !== 'object') return null
+  const record = lca as Record<string, unknown>
+  for (const field of ['paidTier', 'currentTier']) {
+    const tier = record[field]
+    if (typeof tier === 'string' && tier.trim()) return tier.trim()
+    if (tier && typeof tier === 'object') {
+      const id = (tier as Record<string, unknown>).id
+      if (typeof id === 'string' && id.trim()) return id.trim()
+    }
+  }
+  return null
+}

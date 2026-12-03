@@ -614,12 +614,12 @@ export default {
         gemini3Pro: 'G3P',
         gemini3Flash: 'G3F',
         gemini3Image: 'G31FI',
-        antigravityGemini5h: 'G·5h',
-        antigravityGeminiWeekly: 'G·周',
-        antigravityArgon5h: 'A·5h',
-        antigravityArgonWeekly: 'A·周',
-        antigravityOther5h: 'C·5h',
-        antigravityOtherWeekly: 'C·周',
+        antigravityFamily: {
+          gemini: 'Gemini',
+          thirdParty: 'Claude · GPT',
+          argon: 'Gemini Argon',
+          image: '图片'
+        },
         claude: 'Claude',
         grokRequests: '请求',
         grokTokens: 'Token',

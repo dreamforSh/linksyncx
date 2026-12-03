@@ -69,7 +69,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AccountPlatform, AccountType } from '@/types'
 import { platformLabel as sharedPlatformLabel } from '@/utils/platformColors'
-import { claudePlanTypeLabel, codeBuddyPlanTypeLabel, normalizePlanType, openAIPlanTypeLabel } from '@/utils/planType'
+import {
+  antigravityPlanBadgeClass,
+  antigravityPlanTypeLabel,
+  claudePlanTypeLabel,
+  codeBuddyPlanTypeLabel,
+  normalizePlanType,
+  openAIPlanTypeLabel
+} from '@/utils/planType'
 import GrokFreeIcon from './GrokFreeIcon.vue'
 import PlatformIcon from './PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -127,6 +134,11 @@ const planLabel = computed(() => {
   // Claude 的 Max 倍率档位（Max 5x / Max 20x）同样只对 Anthropic 成立。
   if (props.platform === 'anthropic') {
     const label = claudePlanTypeLabel(props.planType)
+    if (label) return label
+  }
+  // Antigravity：Ultra Lite → Ultra 5x，完整 Ultra → Ultra 20x（档位 ID 或归一化 plan_type 均可）。
+  if (props.platform === 'antigravity') {
+    const label = antigravityPlanTypeLabel(props.planType)
     if (label) return label
   }
   // Perplexity 会话快照里的档位是小写枚举（free/pro/max/enterprise）。
@@ -315,6 +327,10 @@ const planBadgeClass = computed(() => {
     if (normalizedPlanType.value === 'enterprise') {
       return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
     }
+  }
+  if (props.platform === 'antigravity') {
+    const cls = antigravityPlanBadgeClass(props.planType)
+    if (cls) return cls
   }
   if (props.platform === 'perplexity' && normalizedPlanType.value === 'max') {
     return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
