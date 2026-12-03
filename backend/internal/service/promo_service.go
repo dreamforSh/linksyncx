@@ -29,6 +29,32 @@ type PromoService struct {
 	billingCacheService  *BillingCacheService
 	entClient            *dbent.Client
 	authCacheInvalidator APIKeyAuthCacheInvalidator
+	bonus                *BonusBalanceService
+}
+
+// SetBonusBalanceService 注入赠送余额服务（启动时由 wire 调用）。
+func (s *PromoService) SetBonusBalanceService(b *BonusBalanceService) {
+	if s != nil {
+		s.bonus = b
+	}
+}
+
+// normalizePromoBonusScope 校验优惠码的赠送范围；nil 表示发放到通用余额。
+func (s *PromoService) normalizePromoBonusScope(ctx context.Context, scope *BonusScope, validityDays int) (*BonusScope, error) {
+	if validityDays < 0 || validityDays > 3650 {
+		return nil, ErrBonusBalanceInvalidExpiry
+	}
+	if scope == nil || scope.Type == "" {
+		return nil, nil
+	}
+	if s.bonus == nil {
+		return nil, ErrBonusBalanceInvalidScope
+	}
+	normalized, err := s.bonus.ValidateScope(ctx, *scope)
+	if err != nil {
+		return nil, err
+	}
+	return &normalized, nil
 }
 
 // NewPromoService 创建优惠码服务实例
@@ -123,8 +149,31 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 		return ErrPromoCodeAlreadyUsed
 	}
 
-	// 增加用户余额
-	if err := s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount); err != nil {
+	// 发放奖励：设置了赠送范围时发放为渠道专用赠送余额，否则加到通用余额
+	generalBonus := promoCode.BonusAmount
+	if promoCode.BonusScope != nil {
+		generalBonus = 0
+		if promoCode.BonusAmount > 0 {
+			if s.bonus == nil {
+				return ErrBonusBalanceInvalidScope
+			}
+			var expiresAt *time.Time
+			if promoCode.BonusValidityDays > 0 {
+				t := time.Now().AddDate(0, 0, promoCode.BonusValidityDays)
+				expiresAt = &t
+			}
+			if _, err := s.bonus.Grant(txCtx, BonusGrantInput{
+				UserID:    userID,
+				Scope:     *promoCode.BonusScope,
+				Amount:    promoCode.BonusAmount,
+				ExpiresAt: expiresAt,
+				Source:    BonusSourcePromo,
+				SourceRef: promoCode.Code,
+			}); err != nil {
+				return fmt.Errorf("grant bonus balance: %w", err)
+			}
+		}
+	} else if err := s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount); err != nil {
 		return fmt.Errorf("update user balance: %w", err)
 	}
 
@@ -148,10 +197,13 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 
-	s.invalidatePromoCaches(ctx, userID, promoCode.BonusAmount)
+	if promoCode.BonusScope != nil && s.bonus != nil {
+		s.bonus.InvalidateUserBonus(userID)
+	}
+	s.invalidatePromoCaches(ctx, userID, generalBonus)
 
 	// 失效余额缓存
-	if s.billingCacheService != nil {
+	if generalBonus != 0 && s.billingCacheService != nil {
 		go func() {
 			cacheCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -190,14 +242,21 @@ func (s *PromoService) Create(ctx context.Context, input *CreatePromoCodeInput) 
 		}
 	}
 
+	scope, err := s.normalizePromoBonusScope(ctx, input.BonusScope, input.BonusValidityDays)
+	if err != nil {
+		return nil, err
+	}
+
 	promoCode := &PromoCode{
-		Code:        strings.ToUpper(code),
-		BonusAmount: input.BonusAmount,
-		MaxUses:     input.MaxUses,
-		UsedCount:   0,
-		Status:      PromoCodeStatusActive,
-		ExpiresAt:   input.ExpiresAt,
-		Notes:       input.Notes,
+		Code:              strings.ToUpper(code),
+		BonusAmount:       input.BonusAmount,
+		MaxUses:           input.MaxUses,
+		UsedCount:         0,
+		Status:            PromoCodeStatusActive,
+		ExpiresAt:         input.ExpiresAt,
+		Notes:             input.Notes,
+		BonusScope:        scope,
+		BonusValidityDays: input.BonusValidityDays,
 	}
 
 	if err := s.promoRepo.Create(ctx, promoCode); err != nil {
@@ -243,6 +302,19 @@ func (s *PromoService) Update(ctx context.Context, id int64, input *UpdatePromoC
 	}
 	if input.Notes != nil {
 		promoCode.Notes = *input.Notes
+	}
+	if input.BonusValidityDays != nil {
+		promoCode.BonusValidityDays = *input.BonusValidityDays
+	}
+	if input.BonusScopeSet {
+		promoCode.BonusScope = input.BonusScope
+	}
+	if input.BonusScopeSet || input.BonusValidityDays != nil {
+		scope, err := s.normalizePromoBonusScope(ctx, promoCode.BonusScope, promoCode.BonusValidityDays)
+		if err != nil {
+			return nil, err
+		}
+		promoCode.BonusScope = scope
 	}
 
 	if err := s.promoRepo.Update(ctx, promoCode); err != nil {

@@ -72,6 +72,18 @@ func (RedeemCode) Fields() []ent.Field {
 			Nillable(),
 		field.Int("validity_days").
 			Default(30),
+		// bonus_balance 类型兑换码的赠送范围（channel / group / platform）
+		field.String("bonus_scope_type").
+			MaxLen(20).
+			Optional().
+			Nillable(),
+		field.Int64("bonus_scope_id").
+			Optional().
+			Nillable(),
+		field.String("bonus_platform").
+			MaxLen(50).
+			Optional().
+			Nillable(),
 	}
 }
 

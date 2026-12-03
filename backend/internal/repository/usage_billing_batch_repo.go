@@ -21,6 +21,7 @@ var (
 	errUsageBillingBatchNilCommand       = errors.New("usage billing batch contains nil command")
 	errUsageBillingBatchDedupRowMissing  = errors.New("usage billing dedup row missing after claim conflict")
 	errUsageBillingBatchNonFiniteAmount  = errors.New("usage billing batch contains non-finite amount")
+	errUsageBillingBonusConflict         = errors.New("usage billing bonus balance changed under row lock")
 )
 
 type usageBillingRequestKey struct {
@@ -38,8 +39,9 @@ type usageBillingRequestKey struct {
 //   - 逐条命令的扣费后余额、是否透支、Key 额度是否在该条耗尽、账号额度状态，
 //     由合并语句返回的累加后值按命令顺序推算。
 //
-// 行锁按 user_subscriptions → users → api_keys → accounts 的顺序获取，表内按主键升序，
-// 与 Apply 的加锁顺序一致。
+// 行锁按 user_subscriptions → user_bonus_balances → users → api_keys → accounts 的顺序获取，
+// 表内按主键升序（赠送余额按扣费优先级），与 Apply 的加锁顺序一致。
+//   - 余额扣费先按命令顺序从匹配范围的赠送余额中扣，不足部分合并为一条通用余额扣减。
 //
 // 命令校验失败（混合用户、重复请求键、缺 request_id、非有限金额）时直接返回 error。
 // 返回 error 时没有任何命令生效；提交请求发出后连接中断时提交结果未知，与 Apply 相同。
@@ -80,7 +82,11 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
 		return nil, err
 	}
-	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, outcomes); err != nil {
+	bonusPaid, err := consumeUsageBillingBonus(ctx, tx, userID, cmds, applied)
+	if err != nil {
+		return nil, err
+	}
+	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, bonusPaid, outcomes); err != nil {
 		return nil, err
 	}
 	if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, outcomes); err != nil {
@@ -342,12 +348,27 @@ func applyUsageBillingBatchSubscriptions(ctx context.Context, tx *sql.Tx, cmds [
 	return nil
 }
 
-func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
-	groups, _ := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
-		return userID, cmd.BalanceCost, true
-	})
-	group := groups[userID]
-	if group == nil {
+func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64, cmds []*service.UsageBillingCommand, applied []bool, bonusPaid []decimal.Decimal, outcomes []service.UsageBillingBatchOutcome) error {
+	// general[i]：第 i 条命令扣完赠送余额后需要由通用余额支付的部分。
+	general := make([]decimal.Decimal, len(cmds))
+	for i, cmd := range cmds {
+		if !applied[i] || !(cmd.BalanceCost > 0) {
+			continue
+		}
+		general[i] = usageBillingAmount(cmd.BalanceCost)
+		if i < len(bonusPaid) && bonusPaid[i].IsPositive() {
+			outcomes[i].Result.BonusCost = bonusPaid[i].InexactFloat64()
+			general[i] = general[i].Sub(bonusPaid[i])
+		}
+	}
+	group := &usageBillingAmountGroup{}
+	for i := range cmds {
+		if general[i].IsPositive() {
+			group.sum = group.sum.Add(general[i])
+			group.indexes = append(group.indexes, i)
+		}
+	}
+	if len(group.indexes) == 0 {
 		return nil
 	}
 
@@ -368,7 +389,7 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 
 	running := newBalance.Add(group.sum)
 	for _, i := range group.indexes {
-		cost := usageBillingAmount(cmds[i].BalanceCost)
+		cost := general[i]
 		sufficient := running.GreaterThanOrEqual(cost)
 		running = running.Sub(cost)
 		balance := running.InexactFloat64()

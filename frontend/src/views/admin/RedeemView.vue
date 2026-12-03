@@ -48,7 +48,7 @@
               <Icon name="edit" size="md" class="mr-2" />
               {{ t('admin.redeem.batchUpdate') }}
             </button>
-            <button @click="showGenerateDialog = true" class="btn btn-primary">
+            <button data-test="generate-open" @click="showGenerateDialog = true" class="btn btn-primary">
               {{ t('admin.redeem.generateCodes') }}
             </button>
           </div>
@@ -117,20 +117,33 @@
             <span
               :class="[
                 'badge',
-                value === 'balance'
+                value === 'balance' || value === 'bonus_balance'
                   ? 'badge-success'
                   : value === 'subscription'
                     ? 'badge-warning'
                     : 'badge-primary'
               ]"
             >
-              {{ t('admin.redeem.types.' + value) }}
+              {{ redeemTypeLabel(value) }}
             </span>
           </template>
 
           <template #cell-value="{ value, row }">
             <span class="text-sm font-medium text-gray-900 dark:text-white">
               <template v-if="row.type === 'balance'">${{ value.toFixed(2) }}</template>
+              <template v-else-if="row.type === 'bonus_balance'">
+                ${{ value.toFixed(2) }}
+                <span
+                  class="ml-1 text-xs text-gray-500 dark:text-gray-400"
+                  data-test="bonus-scope-label"
+                  >({{ codeScopeLabel(row) }})</span
+                >
+                <span
+                  v-if="row.validity_days"
+                  class="ml-1 text-xs text-gray-400 dark:text-gray-500"
+                  >{{ t('bonusBalance.validityDaysShort', { days: row.validity_days }) }}</span
+                >
+              </template>
               <template v-else-if="row.type === 'subscription'">
                 {{ row.validity_days || 30 }} {{ t('admin.redeem.days') }}
                 <span v-if="row.group" class="ml-1 text-xs text-gray-500 dark:text-gray-400"
@@ -282,16 +295,20 @@
           <h2 class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('admin.redeem.generateCodesTitle') }}
           </h2>
-          <form @submit.prevent="handleGenerateCodes" class="space-y-4">
+          <form data-test="generate-form" @submit.prevent="handleGenerateCodes" class="space-y-4">
             <div>
               <label class="input-label">{{ t('admin.redeem.codeType') }}</label>
-              <Select v-model="generateForm.type" :options="typeOptions" />
+              <Select
+                v-model="generateForm.type"
+                :options="typeOptions"
+                data-test="generate-type-select"
+              />
             </div>
-            <!-- 余额/并发类型：显示数值输入 -->
+            <!-- 余额/并发/赠送余额类型：显示数值输入 -->
             <div v-if="generateForm.type !== 'subscription' && generateForm.type !== 'invitation'">
               <label class="input-label">
                 {{
-                  generateForm.type === 'balance'
+                  isAmountType(generateForm.type)
                     ? t('admin.redeem.amount')
                     : t('admin.redeem.columns.value')
                 }}
@@ -299,12 +316,31 @@
               <input
                 v-model.number="generateForm.value"
                 type="number"
-                :step="generateForm.type === 'balance' ? '0.01' : '1'"
-                :min="generateForm.type === 'balance' ? '0.01' : '1'"
+                :step="isAmountType(generateForm.type) ? '0.01' : '1'"
+                :min="isAmountType(generateForm.type) ? '0.01' : '1'"
                 required
                 class="input"
+                data-test="generate-value-input"
               />
             </div>
+            <!-- 渠道赠送余额：范围 + 赠送余额有效天数 -->
+            <template v-if="generateForm.type === 'bonus_balance'">
+              <p class="input-hint">{{ t('bonusBalance.admin.redeemBonusHint') }}</p>
+              <BonusScopePicker v-model="generateForm.bonus_scope" />
+              <div>
+                <label class="input-label">{{ t('bonusBalance.bonusValidityDays') }}</label>
+                <input
+                  v-model.number="generateForm.bonus_validity_days"
+                  type="number"
+                  min="0"
+                  max="3650"
+                  step="1"
+                  class="input"
+                  data-test="generate-bonus-validity-days"
+                />
+                <p class="input-hint">{{ t('bonusBalance.bonusValidityDaysHint') }}</p>
+              </div>
+            </template>
             <!-- 邀请码类型：显示提示信息 -->
             <div v-if="generateForm.type === 'invitation'" class="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
               <p class="text-sm text-blue-700 dark:text-blue-300">
@@ -641,6 +677,10 @@ import Select from '@/components/common/Select.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
+import BonusScopePicker, { type BonusScopeValue } from '@/components/admin/bonus/BonusScopePicker.vue'
+import { useAdminBonusScopeNames } from '@/composables/useAdminBonusScopeNames'
+import type { BonusScopeType } from '@/types/bonusBalance'
+import type { GenerateBonusRedeemOptions } from '@/api/admin/redeem'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -743,7 +783,8 @@ const typeOptions = computed(() => [
   { value: 'balance', label: t('admin.redeem.balance') },
   { value: 'concurrency', label: t('admin.redeem.concurrency') },
   { value: 'subscription', label: t('admin.redeem.subscription') },
-  { value: 'invitation', label: t('admin.redeem.invitation') }
+  { value: 'invitation', label: t('admin.redeem.invitation') },
+  { value: 'bonus_balance', label: t('bonusBalance.redeemType') }
 ])
 
 const filterTypeOptions = computed(() => [
@@ -751,8 +792,18 @@ const filterTypeOptions = computed(() => [
   { value: 'balance', label: t('admin.redeem.balance') },
   { value: 'concurrency', label: t('admin.redeem.concurrency') },
   { value: 'subscription', label: t('admin.redeem.subscription') },
-  { value: 'invitation', label: t('admin.redeem.invitation') }
+  { value: 'invitation', label: t('admin.redeem.invitation') },
+  { value: 'bonus_balance', label: t('bonusBalance.redeemType') }
 ])
+
+const isAmountType = (type: RedeemCodeType) => type === 'balance' || type === 'bonus_balance'
+
+const redeemTypeLabel = (type: string) =>
+  type === 'bonus_balance' ? t('bonusBalance.redeemType') : t('admin.redeem.types.' + type)
+
+// 赠送范围名称：列表出现渠道 / 分组范围的码时整体加载一次名称，不按行请求
+const { ensureNamesFor: ensureBonusScopeNames, scopeLabel: bonusScopeText } = useAdminBonusScopeNames()
+const codeScopeLabel = (code: RedeemCode) => bonusScopeText(code) || t('bonusBalance.issueAsGeneral')
 
 const filterStatusOptions = computed(() => [
   { value: '', label: t('admin.redeem.allStatus') },
@@ -842,7 +893,9 @@ const generateForm = reactive({
   group_id: null as number | null,
   validity_days: 30,
   expiry_option: 'never' as RedeemCodeExpiryOption,
-  custom_expiry_days: 7
+  custom_expiry_days: 7,
+  bonus_scope: { scope_type: 'channel' } as BonusScopeValue,
+  bonus_validity_days: 0
 })
 
 // 监听类型变化，邀请码类型时自动设置 value 为 0
@@ -885,6 +938,7 @@ const loadCodes = async () => {
       return
     }
     codes.value = response.items
+    void ensureBonusScopeNames(response.items.filter((c) => c.type === 'bonus_balance'))
     pagination.total = response.total
     pagination.pages = response.pages
   } catch (error: any) {
@@ -1025,11 +1079,43 @@ const buildBatchUpdateFields = (): BatchUpdateRedeemCodeFields | null => {
   return Object.keys(fields).length > 0 ? fields : null
 }
 
+// 渠道赠送余额兑换码的前端校验；返回错误文案，通过时返回空串
+const validateBonusGenerateForm = (): string => {
+  const value = Number(generateForm.value)
+  if (!Number.isFinite(value) || value <= 0) return t('bonusBalance.admin.invalidAmount')
+  const scope = generateForm.bonus_scope
+  if (!scope.scope_type) return t('bonusBalance.admin.invalidTarget')
+  if (scope.scope_type === 'platform' ? !scope.platform : !scope.scope_id) {
+    return t('bonusBalance.admin.invalidTarget')
+  }
+  const days = Number(generateForm.bonus_validity_days)
+  if (!Number.isInteger(days) || days < 0 || days > 3650) {
+    return t('bonusBalance.admin.invalidValidityDays')
+  }
+  return ''
+}
+
 const handleGenerateCodes = async () => {
   // 订阅类型必须选择分组
   if (generateForm.type === 'subscription' && !generateForm.group_id) {
     appStore.showError(t('admin.redeem.groupRequired'))
     return
+  }
+
+  let bonusOptions: GenerateBonusRedeemOptions | undefined
+  if (generateForm.type === 'bonus_balance') {
+    const error = validateBonusGenerateForm()
+    if (error) {
+      appStore.showError(error)
+      return
+    }
+    const scope = generateForm.bonus_scope
+    bonusOptions = {
+      scope_type: scope.scope_type as BonusScopeType,
+      scope_id: scope.scope_type === 'platform' ? undefined : scope.scope_id,
+      platform: scope.scope_type === 'platform' ? scope.platform : undefined,
+      validity_days: Number(generateForm.bonus_validity_days) || 0
+    }
   }
 
   const expiresInDays = getRedeemCodeExpiresInDays()
@@ -1046,7 +1132,8 @@ const handleGenerateCodes = async () => {
       generateForm.value,
       generateForm.type === 'subscription' ? generateForm.group_id : undefined,
       generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
-      expiresInDays
+      expiresInDays,
+      bonusOptions
     )
     showGenerateDialog.value = false
     generatedCodes.value = result

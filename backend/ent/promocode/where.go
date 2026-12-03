@@ -65,6 +65,26 @@ func BonusAmount(v float64) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldEQ(FieldBonusAmount, v))
 }
 
+// BonusScopeType applies equality check predicate on the "bonus_scope_type" field. It's identical to BonusScopeTypeEQ.
+func BonusScopeType(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeID applies equality check predicate on the "bonus_scope_id" field. It's identical to BonusScopeIDEQ.
+func BonusScopeID(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusScopeID, v))
+}
+
+// BonusPlatform applies equality check predicate on the "bonus_platform" field. It's identical to BonusPlatformEQ.
+func BonusPlatform(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusPlatform, v))
+}
+
+// BonusValidityDays applies equality check predicate on the "bonus_validity_days" field. It's identical to BonusValidityDaysEQ.
+func BonusValidityDays(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusValidityDays, v))
+}
+
 // MaxUses applies equality check predicate on the "max_uses" field. It's identical to MaxUsesEQ.
 func MaxUses(v int) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldEQ(FieldMaxUses, v))
@@ -203,6 +223,246 @@ func BonusAmountLT(v float64) predicate.PromoCode {
 // BonusAmountLTE applies the LTE predicate on the "bonus_amount" field.
 func BonusAmountLTE(v float64) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldLTE(FieldBonusAmount, v))
+}
+
+// BonusScopeTypeEQ applies the EQ predicate on the "bonus_scope_type" field.
+func BonusScopeTypeEQ(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeNEQ applies the NEQ predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNEQ(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeIn applies the In predicate on the "bonus_scope_type" field.
+func BonusScopeTypeIn(vs ...string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIn(FieldBonusScopeType, vs...))
+}
+
+// BonusScopeTypeNotIn applies the NotIn predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNotIn(vs ...string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotIn(FieldBonusScopeType, vs...))
+}
+
+// BonusScopeTypeGT applies the GT predicate on the "bonus_scope_type" field.
+func BonusScopeTypeGT(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGT(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeGTE applies the GTE predicate on the "bonus_scope_type" field.
+func BonusScopeTypeGTE(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGTE(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeLT applies the LT predicate on the "bonus_scope_type" field.
+func BonusScopeTypeLT(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLT(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeLTE applies the LTE predicate on the "bonus_scope_type" field.
+func BonusScopeTypeLTE(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLTE(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeContains applies the Contains predicate on the "bonus_scope_type" field.
+func BonusScopeTypeContains(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldContains(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeHasPrefix applies the HasPrefix predicate on the "bonus_scope_type" field.
+func BonusScopeTypeHasPrefix(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldHasPrefix(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeHasSuffix applies the HasSuffix predicate on the "bonus_scope_type" field.
+func BonusScopeTypeHasSuffix(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldHasSuffix(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeIsNil applies the IsNil predicate on the "bonus_scope_type" field.
+func BonusScopeTypeIsNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIsNull(FieldBonusScopeType))
+}
+
+// BonusScopeTypeNotNil applies the NotNil predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNotNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotNull(FieldBonusScopeType))
+}
+
+// BonusScopeTypeEqualFold applies the EqualFold predicate on the "bonus_scope_type" field.
+func BonusScopeTypeEqualFold(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEqualFold(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeContainsFold applies the ContainsFold predicate on the "bonus_scope_type" field.
+func BonusScopeTypeContainsFold(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldContainsFold(FieldBonusScopeType, v))
+}
+
+// BonusScopeIDEQ applies the EQ predicate on the "bonus_scope_id" field.
+func BonusScopeIDEQ(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDNEQ applies the NEQ predicate on the "bonus_scope_id" field.
+func BonusScopeIDNEQ(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNEQ(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDIn applies the In predicate on the "bonus_scope_id" field.
+func BonusScopeIDIn(vs ...int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIn(FieldBonusScopeID, vs...))
+}
+
+// BonusScopeIDNotIn applies the NotIn predicate on the "bonus_scope_id" field.
+func BonusScopeIDNotIn(vs ...int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotIn(FieldBonusScopeID, vs...))
+}
+
+// BonusScopeIDGT applies the GT predicate on the "bonus_scope_id" field.
+func BonusScopeIDGT(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGT(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDGTE applies the GTE predicate on the "bonus_scope_id" field.
+func BonusScopeIDGTE(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGTE(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDLT applies the LT predicate on the "bonus_scope_id" field.
+func BonusScopeIDLT(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLT(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDLTE applies the LTE predicate on the "bonus_scope_id" field.
+func BonusScopeIDLTE(v int64) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLTE(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDIsNil applies the IsNil predicate on the "bonus_scope_id" field.
+func BonusScopeIDIsNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIsNull(FieldBonusScopeID))
+}
+
+// BonusScopeIDNotNil applies the NotNil predicate on the "bonus_scope_id" field.
+func BonusScopeIDNotNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotNull(FieldBonusScopeID))
+}
+
+// BonusPlatformEQ applies the EQ predicate on the "bonus_platform" field.
+func BonusPlatformEQ(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusPlatform, v))
+}
+
+// BonusPlatformNEQ applies the NEQ predicate on the "bonus_platform" field.
+func BonusPlatformNEQ(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNEQ(FieldBonusPlatform, v))
+}
+
+// BonusPlatformIn applies the In predicate on the "bonus_platform" field.
+func BonusPlatformIn(vs ...string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIn(FieldBonusPlatform, vs...))
+}
+
+// BonusPlatformNotIn applies the NotIn predicate on the "bonus_platform" field.
+func BonusPlatformNotIn(vs ...string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotIn(FieldBonusPlatform, vs...))
+}
+
+// BonusPlatformGT applies the GT predicate on the "bonus_platform" field.
+func BonusPlatformGT(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGT(FieldBonusPlatform, v))
+}
+
+// BonusPlatformGTE applies the GTE predicate on the "bonus_platform" field.
+func BonusPlatformGTE(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGTE(FieldBonusPlatform, v))
+}
+
+// BonusPlatformLT applies the LT predicate on the "bonus_platform" field.
+func BonusPlatformLT(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLT(FieldBonusPlatform, v))
+}
+
+// BonusPlatformLTE applies the LTE predicate on the "bonus_platform" field.
+func BonusPlatformLTE(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLTE(FieldBonusPlatform, v))
+}
+
+// BonusPlatformContains applies the Contains predicate on the "bonus_platform" field.
+func BonusPlatformContains(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldContains(FieldBonusPlatform, v))
+}
+
+// BonusPlatformHasPrefix applies the HasPrefix predicate on the "bonus_platform" field.
+func BonusPlatformHasPrefix(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldHasPrefix(FieldBonusPlatform, v))
+}
+
+// BonusPlatformHasSuffix applies the HasSuffix predicate on the "bonus_platform" field.
+func BonusPlatformHasSuffix(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldHasSuffix(FieldBonusPlatform, v))
+}
+
+// BonusPlatformIsNil applies the IsNil predicate on the "bonus_platform" field.
+func BonusPlatformIsNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIsNull(FieldBonusPlatform))
+}
+
+// BonusPlatformNotNil applies the NotNil predicate on the "bonus_platform" field.
+func BonusPlatformNotNil() predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotNull(FieldBonusPlatform))
+}
+
+// BonusPlatformEqualFold applies the EqualFold predicate on the "bonus_platform" field.
+func BonusPlatformEqualFold(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEqualFold(FieldBonusPlatform, v))
+}
+
+// BonusPlatformContainsFold applies the ContainsFold predicate on the "bonus_platform" field.
+func BonusPlatformContainsFold(v string) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldContainsFold(FieldBonusPlatform, v))
+}
+
+// BonusValidityDaysEQ applies the EQ predicate on the "bonus_validity_days" field.
+func BonusValidityDaysEQ(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldBonusValidityDays, v))
+}
+
+// BonusValidityDaysNEQ applies the NEQ predicate on the "bonus_validity_days" field.
+func BonusValidityDaysNEQ(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNEQ(FieldBonusValidityDays, v))
+}
+
+// BonusValidityDaysIn applies the In predicate on the "bonus_validity_days" field.
+func BonusValidityDaysIn(vs ...int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldIn(FieldBonusValidityDays, vs...))
+}
+
+// BonusValidityDaysNotIn applies the NotIn predicate on the "bonus_validity_days" field.
+func BonusValidityDaysNotIn(vs ...int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNotIn(FieldBonusValidityDays, vs...))
+}
+
+// BonusValidityDaysGT applies the GT predicate on the "bonus_validity_days" field.
+func BonusValidityDaysGT(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGT(FieldBonusValidityDays, v))
+}
+
+// BonusValidityDaysGTE applies the GTE predicate on the "bonus_validity_days" field.
+func BonusValidityDaysGTE(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldGTE(FieldBonusValidityDays, v))
+}
+
+// BonusValidityDaysLT applies the LT predicate on the "bonus_validity_days" field.
+func BonusValidityDaysLT(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLT(FieldBonusValidityDays, v))
+}
+
+// BonusValidityDaysLTE applies the LTE predicate on the "bonus_validity_days" field.
+func BonusValidityDaysLTE(v int) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldLTE(FieldBonusValidityDays, v))
 }
 
 // MaxUsesEQ applies the EQ predicate on the "max_uses" field.

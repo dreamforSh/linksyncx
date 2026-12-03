@@ -20,18 +20,29 @@ type githubReleaseClient struct {
 	httpClient         *http.Client
 	downloadHTTPClient *http.Client
 	updateGitHubToken  string
+	// userAgent is the only identity sent upstream (linksyncx/<version>).
+	userAgent string
+	// enforceUpdateHosts restricts checksum/asset downloads to the GitHub release
+	// hosts allowed by service.ValidateUpdateURL. Always on in production; unit
+	// tests that talk to httptest servers construct the struct without it.
+	enforceUpdateHosts bool
 }
+
+// maxGitHubRedirects mirrors net/http's default policy, which a custom
+// CheckRedirect would otherwise drop.
+const maxGitHubRedirects = 10
 
 type githubReleaseClientError struct {
 	err error
 }
 
 // NewGitHubReleaseClient 创建 GitHub Release 客户端
-// proxyURL 为空时直连 GitHub，支持 http/https/socks5/socks5h 协议
-// 代理配置失败时行为由 allowDirectOnProxyError 控制：
-//   - false（默认）：返回错误占位客户端，禁止回退到直连
-//   - true：回退到直连（仅限管理员显式开启）
-func NewGitHubReleaseClient(proxyURL string, allowDirectOnProxyError bool) service.GitHubReleaseClient {
+// proxyURL 为空时直连 GitHub，支持 http/https/socks5/socks5h 协议。
+// 配置了代理但无法构建代理客户端时始终失败关闭：返回错误占位客户端，所有请求报错，
+// 绝不回退直连（避免更新检查/下载暴露服务器真实出口 IP）。运行期代理不可达时请求
+// 同样直接失败，不会改走直连。
+// userAgent 是唯一的身份标识（service.UpdaterUserAgent），不携带实例、用户等信息。
+func NewGitHubReleaseClient(proxyURL, userAgent string) service.GitHubReleaseClient {
 	// 安全说明：httpclient.GetClient 的错误链（url.Parse / proxyutil）不含明文代理凭据，
 	// 但仍通过 slog 仅在服务端日志记录，不会暴露给 HTTP 响应。
 	sharedClient, err := httpclient.GetClient(httpclient.Options{
@@ -39,14 +50,11 @@ func NewGitHubReleaseClient(proxyURL string, allowDirectOnProxyError bool) servi
 		ProxyURL: proxyURL,
 	})
 	if err != nil {
-		if strings.TrimSpace(proxyURL) != "" && !allowDirectOnProxyError {
-			slog.Warn("proxy client init failed, all requests will fail", "service", "github_release", "error", err)
-			return &githubReleaseClientError{err: fmt.Errorf("proxy client init failed and direct fallback is disabled; set security.proxy_fallback.allow_direct_on_error=true to allow fallback: %w", err)}
-		}
-		sharedClient = &http.Client{Timeout: 30 * time.Second}
+		slog.Warn("github release client init failed, all requests will fail", "service", "github_release", "error", err)
+		return &githubReleaseClientError{err: fmt.Errorf("update proxy client init failed; refusing to fall back to a direct connection: %w", err)}
 	}
 	apiClient := cloneHTTPClient(sharedClient)
-	apiClient.CheckRedirect = githubAPICheckRedirect(apiClient.CheckRedirect)
+	apiClient.CheckRedirect = githubUpdateCheckRedirect(githubAPICheckRedirect(nil))
 
 	// 下载客户端需要更长的超时时间
 	downloadClient, err := httpclient.GetClient(httpclient.Options{
@@ -54,20 +62,47 @@ func NewGitHubReleaseClient(proxyURL string, allowDirectOnProxyError bool) servi
 		ProxyURL: proxyURL,
 	})
 	if err != nil {
-		if strings.TrimSpace(proxyURL) != "" && !allowDirectOnProxyError {
-			slog.Warn("proxy download client init failed, all requests will fail", "service", "github_release", "error", err)
-			return &githubReleaseClientError{err: fmt.Errorf("proxy client init failed and direct fallback is disabled; set security.proxy_fallback.allow_direct_on_error=true to allow fallback: %w", err)}
-		}
-		downloadClient = &http.Client{Timeout: 10 * time.Minute}
+		slog.Warn("github release download client init failed, all requests will fail", "service", "github_release", "error", err)
+		return &githubReleaseClientError{err: fmt.Errorf("update proxy client init failed; refusing to fall back to a direct connection: %w", err)}
 	}
 	downloadClient = cloneHTTPClient(downloadClient)
-	downloadClient.CheckRedirect = githubAPICheckRedirect(downloadClient.CheckRedirect)
+	downloadClient.CheckRedirect = githubUpdateCheckRedirect(githubAPICheckRedirect(nil))
 
+	if strings.TrimSpace(userAgent) == "" {
+		userAgent = service.UpdaterUserAgent("")
+	}
 	return &githubReleaseClient{
 		httpClient:         apiClient,
 		downloadHTTPClient: downloadClient,
 		updateGitHubToken:  os.Getenv("UPDATE_GITHUB_TOKEN"),
+		userAgent:          userAgent,
+		enforceUpdateHosts: true,
 	}
+}
+
+// githubUpdateCheckRedirect only follows redirects that stay on the allowed
+// GitHub release hosts over HTTPS (asset downloads 302 to
+// release-assets.githubusercontent.com) and caps the hop count.
+func githubUpdateCheckRedirect(next func(*http.Request, []*http.Request) error) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxGitHubRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxGitHubRedirects)
+		}
+		if err := service.ValidateUpdateURL(req.URL); err != nil {
+			return fmt.Errorf("refusing redirect: %w", err)
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		return nil
+	}
+}
+
+func (c *githubReleaseClient) effectiveUserAgent() string {
+	if strings.TrimSpace(c.userAgent) != "" {
+		return c.userAgent
+	}
+	return service.UpdaterUserAgent("")
 }
 
 func cloneHTTPClient(client *http.Client) *http.Client {
@@ -105,7 +140,7 @@ func (c *githubReleaseClient) newAPIRequest(ctx context.Context, url string) (*h
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	req.Header.Set("User-Agent", "Sub2API-Updater")
+	req.Header.Set("User-Agent", c.effectiveUserAgent())
 	if c.updateGitHubToken != "" && isGitHubAPIURL(req.URL) {
 		req.Header.Set("Authorization", "Bearer "+c.updateGitHubToken)
 	}
@@ -191,6 +226,9 @@ func (c *githubReleaseClient) DownloadFile(ctx context.Context, rawURL, dest str
 	if err != nil {
 		return err
 	}
+	if err := c.checkDownloadURL(req.URL); err != nil {
+		return err
+	}
 	c.prepareDownloadRequest(req)
 	// 使用预配置的下载客户端（已包含代理配置）
 	resp, err := c.downloadHTTPClient.Do(req)
@@ -239,6 +277,9 @@ func (c *githubReleaseClient) FetchChecksumFile(ctx context.Context, rawURL stri
 	if err != nil {
 		return nil, err
 	}
+	if err := c.checkDownloadURL(req.URL); err != nil {
+		return nil, err
+	}
 	c.prepareDownloadRequest(req)
 
 	resp, err := c.httpClient.Do(req)
@@ -254,7 +295,15 @@ func (c *githubReleaseClient) FetchChecksumFile(ctx context.Context, rawURL stri
 	return io.ReadAll(resp.Body)
 }
 
+func (c *githubReleaseClient) checkDownloadURL(u *url.URL) error {
+	if !c.enforceUpdateHosts {
+		return nil
+	}
+	return service.ValidateUpdateURL(u)
+}
+
 func (c *githubReleaseClient) prepareDownloadRequest(req *http.Request) {
+	req.Header.Set("User-Agent", c.effectiveUserAgent())
 	if isGitHubAPIURL(req.URL) {
 		req.Header.Set("Accept", "application/octet-stream")
 	}

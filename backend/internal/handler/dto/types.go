@@ -51,6 +51,8 @@ type AdminUser struct {
 	// RestrictPublicGroups 为 true 时，该用户仅可使用 allowed_groups 中列出的
 	// 公开分组。这是管理侧的权限开关，不下发给用户自身的接口。
 	RestrictPublicGroups bool `json:"restrict_public_groups"`
+	// BonusBalance 当前可用的渠道赠送余额合计（列表接口返回；没有赠送余额时省略）
+	BonusBalance *float64 `json:"bonus_balance,omitempty"`
 }
 
 type APIKey struct {
@@ -534,6 +536,11 @@ type RedeemCode struct {
 	GroupID      *int64 `json:"group_id"`
 	ValidityDays int    `json:"validity_days"`
 
+	// bonus_balance 类型的赠送范围（其他类型省略）
+	BonusScopeType string `json:"bonus_scope_type,omitempty"`
+	BonusScopeID   int64  `json:"bonus_scope_id,omitempty"`
+	BonusPlatform  string `json:"bonus_platform,omitempty"`
+
 	// Notes is only populated for admin_balance/admin_concurrency types
 	// so users can see why they were charged or credited
 	Notes *string `json:"notes,omitempty"`
@@ -648,14 +655,16 @@ type UsageLog struct {
 	CacheCreation30mTokens int `json:"cache_creation_30m_tokens"`
 	CacheCreation12hTokens int `json:"cache_creation_12h_tokens"`
 
-	InputCost                 float64 `json:"input_cost"`
-	OutputCost                float64 `json:"output_cost"`
-	CacheCreationCost         float64 `json:"cache_creation_cost"`
-	CacheReadCost             float64 `json:"cache_read_cost"`
-	TotalCost                 float64 `json:"total_cost"`
-	ActualCost                float64 `json:"actual_cost"`
-	RateMultiplier            float64 `json:"rate_multiplier"`
-	LongContextBillingApplied bool    `json:"long_context_billing_applied"`
+	InputCost         float64 `json:"input_cost"`
+	OutputCost        float64 `json:"output_cost"`
+	CacheCreationCost float64 `json:"cache_creation_cost"`
+	CacheReadCost     float64 `json:"cache_read_cost"`
+	TotalCost         float64 `json:"total_cost"`
+	ActualCost        float64 `json:"actual_cost"`
+	// BonusCost actual_cost 中由渠道赠送余额支付的部分；其余部分扣通用余额。未使用赠送余额时省略。
+	BonusCost                 *float64 `json:"bonus_cost,omitempty"`
+	RateMultiplier            float64  `json:"rate_multiplier"`
+	LongContextBillingApplied bool     `json:"long_context_billing_applied"`
 
 	BillingType  int8   `json:"billing_type"`
 	RequestType  string `json:"request_type"`
@@ -839,6 +848,12 @@ type PromoCode struct {
 	Notes       string     `json:"notes"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+
+	// 赠送范围为空时奖励加到通用余额，否则发放为该范围的赠送余额
+	BonusScopeType    string `json:"bonus_scope_type,omitempty"`
+	BonusScopeID      int64  `json:"bonus_scope_id,omitempty"`
+	BonusPlatform     string `json:"bonus_platform,omitempty"`
+	BonusValidityDays int    `json:"bonus_validity_days"`
 }
 
 // PromoCodeUsage 优惠码使用记录

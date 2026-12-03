@@ -148,6 +148,14 @@ type RedeemService struct {
 	entClient            *dbent.Client
 	authCacheInvalidator APIKeyAuthCacheInvalidator
 	affiliateService     *AffiliateService
+	bonus                *BonusBalanceService
+}
+
+// SetBonusBalanceService 注入赠送余额服务（启动时由 wire 调用）。
+func (s *RedeemService) SetBonusBalanceService(b *BonusBalanceService) {
+	if s != nil {
+		s.bonus = b
+	}
 }
 
 // NewRedeemService 创建兑换码服务实例
@@ -453,6 +461,10 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	// 验证兑换码类型的前置条件。邀请码属于注册流程，不能通过普通兑换接口使用。
 	switch redeemCode.Type {
 	case RedeemTypeBalance, RedeemTypeConcurrency:
+	case RedeemTypeBonusBalance:
+		if redeemCode.BonusScope == nil || redeemCode.Value <= 0 || s.bonus == nil {
+			return nil, infraerrors.BadRequest("REDEEM_CODE_INVALID", "invalid bonus balance redeem code")
+		}
 	case RedeemTypeSubscription:
 		if redeemCode.GroupID == nil {
 			return nil, infraerrors.BadRequest("REDEEM_CODE_INVALID", "invalid subscription redeem code: missing group_id")
@@ -514,6 +526,23 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 			return nil, fmt.Errorf("update user concurrency: %w", err)
 		}
 
+	case RedeemTypeBonusBalance:
+		var expiresAt *time.Time
+		if redeemCode.ValidityDays > 0 {
+			t := time.Now().AddDate(0, 0, redeemCode.ValidityDays)
+			expiresAt = &t
+		}
+		if _, err := s.bonus.Grant(txCtx, BonusGrantInput{
+			UserID:    userID,
+			Scope:     *redeemCode.BonusScope,
+			Amount:    redeemCode.Value,
+			ExpiresAt: expiresAt,
+			Source:    BonusSourceRedeem,
+			SourceRef: redeemCode.Code,
+		}); err != nil {
+			return nil, fmt.Errorf("grant bonus balance: %w", err)
+		}
+
 	case RedeemTypeSubscription:
 		validityDays := redeemCode.ValidityDays
 		if validityDays < 0 {
@@ -566,6 +595,10 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 // invalidateRedeemCaches 失效兑换相关的缓存
 func (s *RedeemService) invalidateRedeemCaches(ctx context.Context, userID int64, redeemCode *RedeemCode) {
 	switch redeemCode.Type {
+	case RedeemTypeBonusBalance:
+		if s.bonus != nil {
+			s.bonus.InvalidateUserBonus(userID)
+		}
 	case RedeemTypeBalance:
 		if s.authCacheInvalidator != nil {
 			s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)

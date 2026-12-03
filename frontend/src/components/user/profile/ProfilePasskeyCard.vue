@@ -69,8 +69,19 @@
           </div>
         </form>
 
-        <div v-if="loading" class="flex justify-center py-6">
-          <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-500"></div>
+        <!-- 仅首次加载显示骨架；添加后的重新加载保留现有列表，新条目通过列表过渡进场 -->
+        <div v-if="loading && credentials.length === 0" class="divide-y divide-gray-100 dark:divide-dark-700" aria-busy="true">
+          <span class="sr-only">{{ t('common.loading') }}</span>
+          <div v-for="index in 2" :key="index" class="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
+            <div class="min-w-0 flex-1 space-y-2">
+              <Skeleton variant="line" width="40%" height="1rem" />
+              <Skeleton variant="line" width="60%" height="0.75rem" />
+            </div>
+            <div class="flex shrink-0 gap-2">
+              <Skeleton variant="block" width="3.5rem" height="2rem" />
+              <Skeleton variant="block" width="3.5rem" height="2rem" />
+            </div>
+          </div>
         </div>
 
         <div
@@ -80,7 +91,13 @@
           {{ t('profile.passkey.empty') }}
         </div>
 
-        <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+        <TransitionGroup
+          v-else
+          tag="div"
+          name="list"
+          class="content-fade-in relative divide-y divide-gray-100 dark:divide-dark-700"
+          @before-leave="pinLeavingElement"
+        >
           <div
             v-for="credential in credentials"
             :key="credential.id"
@@ -125,54 +142,56 @@
               </button>
             </div>
           </div>
-        </div>
+        </TransitionGroup>
       </div>
     </div>
 
     <!-- 删除确认：吊销凭据需验证当前密码，防止被窃会话静默移除 Passkey -->
-    <div v-if="deleteTarget" class="fixed inset-0 z-50 overflow-y-auto">
-      <div class="flex min-h-full items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/50 transition-opacity" @click="closeDeleteDialog"></div>
-        <div
-          class="relative w-full max-w-md transform rounded-xl bg-white p-6 shadow-xl transition-all dark:bg-dark-800"
-        >
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ t('profile.passkey.deleteTitle') }}
-          </h3>
-          <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('profile.passkey.deleteConfirm', { name: deleteTarget.name }) }}
-          </p>
-          <form class="mt-4 space-y-4" @submit.prevent="confirmDelete">
-            <div>
-              <label for="passkey-delete-password" class="input-label">{{
-                t('profile.currentPassword')
-              }}</label>
-              <input
-                id="passkey-delete-password"
-                v-model="deletePassword"
-                type="password"
-                autocomplete="current-password"
-                class="input"
-                :placeholder="t('profile.passkey.passwordPlaceholder')"
-                autofocus
-              />
-            </div>
-            <div class="flex justify-end gap-3">
-              <button type="button" class="btn btn-secondary" :disabled="busy" @click="closeDeleteDialog">
-                {{ t('common.cancel') }}
-              </button>
-              <button
-                type="submit"
-                class="btn btn-danger"
-                :disabled="busy || deletePassword.length === 0"
-              >
-                {{ busy ? t('common.processing') : t('common.delete') }}
-              </button>
-            </div>
-          </form>
+    <Transition name="modal">
+      <div v-if="deleteTarget" class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex min-h-full items-center justify-center p-4">
+          <div class="fixed inset-0 bg-black/50" @click="closeDeleteDialog"></div>
+          <div
+            class="modal-panel relative w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
+          >
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('profile.passkey.deleteTitle') }}
+            </h3>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('profile.passkey.deleteConfirm', { name: deleteTarget.name }) }}
+            </p>
+            <form class="mt-4 space-y-4" @submit.prevent="confirmDelete">
+              <div>
+                <label for="passkey-delete-password" class="input-label">{{
+                  t('profile.currentPassword')
+                }}</label>
+                <input
+                  id="passkey-delete-password"
+                  v-model="deletePassword"
+                  type="password"
+                  autocomplete="current-password"
+                  class="input"
+                  :placeholder="t('profile.passkey.passwordPlaceholder')"
+                  autofocus
+                />
+              </div>
+              <div class="flex justify-end gap-3">
+                <button type="button" class="btn btn-secondary" :disabled="busy" @click="closeDeleteDialog">
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  type="submit"
+                  class="btn btn-danger"
+                  :disabled="busy || deletePassword.length === 0"
+                >
+                  {{ busy ? t('common.processing') : t('common.delete') }}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>
 
@@ -181,6 +200,8 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { passkeyAPI, type PasskeyCredentialSummary } from '@/api'
 import { Icon } from '@/components/icons'
+import Skeleton from '@/components/common/Skeleton.vue'
+import { pinLeavingElement } from '@/utils/listTransition'
 import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ enabled: boolean }>()

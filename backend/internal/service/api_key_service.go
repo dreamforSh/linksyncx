@@ -315,6 +315,33 @@ type APIKeyService struct {
 	authInvalidationFailures  atomic.Uint64
 	lastUsedTouchL1           sync.Map // keyID -> nextAllowedAt(time.Time)
 	lastUsedTouchSF           singleflight.Group
+	bonus                     atomic.Pointer[bonusEligibilityHolder]
+}
+
+// SetBonusBalanceEligibility 注入赠送余额查询能力，供鉴权层在通用余额耗尽时判断。
+func (s *APIKeyService) SetBonusBalanceEligibility(b BonusBalanceEligibility) {
+	if s == nil {
+		return
+	}
+	if b == nil {
+		s.bonus.Store(nil)
+		return
+	}
+	s.bonus.Store(&bonusEligibilityHolder{b})
+}
+
+// HasApplicableBonusBalance 判断该 Key 所属分组（渠道 / 平台）下用户是否还有可用的赠送余额。
+// 只在通用余额已耗尽时调用；读取失败按无赠送余额处理（交给后续计费准入给出明确错误）。
+func (s *APIKeyService) HasApplicableBonusBalance(ctx context.Context, apiKey *APIKey) bool {
+	if s == nil || apiKey == nil || apiKey.User == nil || apiKey.Group == nil {
+		return false
+	}
+	h := s.bonus.Load()
+	if h == nil {
+		return false
+	}
+	bonus, err := h.ApplicableBonusBalance(ctx, apiKey.User.ID, apiKey.Group, "")
+	return err == nil && bonus > 0
 }
 
 type APIKeyAuthLookupMetrics struct {

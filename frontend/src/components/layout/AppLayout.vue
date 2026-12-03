@@ -1,9 +1,9 @@
 <template>
-  <div v-if="shell" class="app-page">
+  <div v-if="shell" class="app-page page-enter">
     <slot />
   </div>
   <AppShell v-else standalone>
-    <div class="app-page">
+    <div class="app-page page-enter">
       <slot />
     </div>
   </AppShell>
@@ -23,22 +23,3 @@ if (shell) {
 }
 </script>
 
-<style scoped>
-/* 页面进入：轻微淡入上浮。不保留终态 transform，避免给页面内的 fixed 元素创建包含块 */
-.app-page {
-  animation: app-page-enter 220ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-@keyframes app-page-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-page {
-    animation: none;
-  }
-}
-</style>

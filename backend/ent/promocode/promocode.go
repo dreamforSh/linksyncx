@@ -18,6 +18,14 @@ const (
 	FieldCode = "code"
 	// FieldBonusAmount holds the string denoting the bonus_amount field in the database.
 	FieldBonusAmount = "bonus_amount"
+	// FieldBonusScopeType holds the string denoting the bonus_scope_type field in the database.
+	FieldBonusScopeType = "bonus_scope_type"
+	// FieldBonusScopeID holds the string denoting the bonus_scope_id field in the database.
+	FieldBonusScopeID = "bonus_scope_id"
+	// FieldBonusPlatform holds the string denoting the bonus_platform field in the database.
+	FieldBonusPlatform = "bonus_platform"
+	// FieldBonusValidityDays holds the string denoting the bonus_validity_days field in the database.
+	FieldBonusValidityDays = "bonus_validity_days"
 	// FieldMaxUses holds the string denoting the max_uses field in the database.
 	FieldMaxUses = "max_uses"
 	// FieldUsedCount holds the string denoting the used_count field in the database.
@@ -50,6 +58,10 @@ var Columns = []string{
 	FieldID,
 	FieldCode,
 	FieldBonusAmount,
+	FieldBonusScopeType,
+	FieldBonusScopeID,
+	FieldBonusPlatform,
+	FieldBonusValidityDays,
 	FieldMaxUses,
 	FieldUsedCount,
 	FieldStatus,
@@ -74,6 +86,12 @@ var (
 	CodeValidator func(string) error
 	// DefaultBonusAmount holds the default value on creation for the "bonus_amount" field.
 	DefaultBonusAmount float64
+	// BonusScopeTypeValidator is a validator for the "bonus_scope_type" field. It is called by the builders before save.
+	BonusScopeTypeValidator func(string) error
+	// BonusPlatformValidator is a validator for the "bonus_platform" field. It is called by the builders before save.
+	BonusPlatformValidator func(string) error
+	// DefaultBonusValidityDays holds the default value on creation for the "bonus_validity_days" field.
+	DefaultBonusValidityDays int
 	// DefaultMaxUses holds the default value on creation for the "max_uses" field.
 	DefaultMaxUses int
 	// DefaultUsedCount holds the default value on creation for the "used_count" field.
@@ -106,6 +124,26 @@ func ByCode(opts ...sql.OrderTermOption) OrderOption {
 // ByBonusAmount orders the results by the bonus_amount field.
 func ByBonusAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBonusAmount, opts...).ToFunc()
+}
+
+// ByBonusScopeType orders the results by the bonus_scope_type field.
+func ByBonusScopeType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusScopeType, opts...).ToFunc()
+}
+
+// ByBonusScopeID orders the results by the bonus_scope_id field.
+func ByBonusScopeID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusScopeID, opts...).ToFunc()
+}
+
+// ByBonusPlatform orders the results by the bonus_platform field.
+func ByBonusPlatform(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusPlatform, opts...).ToFunc()
+}
+
+// ByBonusValidityDays orders the results by the bonus_validity_days field.
+func ByBonusValidityDays(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusValidityDays, opts...).ToFunc()
 }
 
 // ByMaxUses orders the results by the max_uses field.

@@ -68,6 +68,14 @@ type UsageService struct {
 	userRepo             UserRepository
 	entClient            *dbent.Client
 	authCacheInvalidator APIKeyAuthCacheInvalidator
+	bonus                *BonusBalanceService
+}
+
+// SetBonusBalanceService 注入赠送余额服务，用量列表据此标明每笔请求由赠送余额支付的部分。
+func (s *UsageService) SetBonusBalanceService(b *BonusBalanceService) {
+	if s != nil {
+		s.bonus = b
+	}
 }
 
 // NewUsageService 创建使用统计服务实例
@@ -178,6 +186,7 @@ func (s *UsageService) ListByUser(ctx context.Context, userID int64, params pagi
 	if err != nil {
 		return nil, nil, fmt.Errorf("list usage logs: %w", err)
 	}
+	s.bonus.AnnotateUsageLogs(ctx, logs)
 	return logs, pagination, nil
 }
 
@@ -460,6 +469,7 @@ func (s *UsageService) ListWithFilters(ctx context.Context, params pagination.Pa
 	if err != nil {
 		return nil, nil, fmt.Errorf("list usage logs with filters: %w", err)
 	}
+	s.bonus.AnnotateUsageLogs(ctx, logs)
 	return logs, result, nil
 }
 

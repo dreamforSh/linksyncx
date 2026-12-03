@@ -110,6 +110,21 @@ func ValidityDays(v int) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldValidityDays, v))
 }
 
+// BonusScopeType applies equality check predicate on the "bonus_scope_type" field. It's identical to BonusScopeTypeEQ.
+func BonusScopeType(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeID applies equality check predicate on the "bonus_scope_id" field. It's identical to BonusScopeIDEQ.
+func BonusScopeID(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusScopeID, v))
+}
+
+// BonusPlatform applies equality check predicate on the "bonus_platform" field. It's identical to BonusPlatformEQ.
+func BonusPlatform(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusPlatform, v))
+}
+
 // CodeEQ applies the EQ predicate on the "code" field.
 func CodeEQ(v string) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldCode, v))
@@ -658,6 +673,206 @@ func ValidityDaysLT(v int) predicate.RedeemCode {
 // ValidityDaysLTE applies the LTE predicate on the "validity_days" field.
 func ValidityDaysLTE(v int) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldLTE(FieldValidityDays, v))
+}
+
+// BonusScopeTypeEQ applies the EQ predicate on the "bonus_scope_type" field.
+func BonusScopeTypeEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeNEQ applies the NEQ predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNEQ(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeIn applies the In predicate on the "bonus_scope_type" field.
+func BonusScopeTypeIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIn(FieldBonusScopeType, vs...))
+}
+
+// BonusScopeTypeNotIn applies the NotIn predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNotIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotIn(FieldBonusScopeType, vs...))
+}
+
+// BonusScopeTypeGT applies the GT predicate on the "bonus_scope_type" field.
+func BonusScopeTypeGT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGT(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeGTE applies the GTE predicate on the "bonus_scope_type" field.
+func BonusScopeTypeGTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGTE(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeLT applies the LT predicate on the "bonus_scope_type" field.
+func BonusScopeTypeLT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLT(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeLTE applies the LTE predicate on the "bonus_scope_type" field.
+func BonusScopeTypeLTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLTE(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeContains applies the Contains predicate on the "bonus_scope_type" field.
+func BonusScopeTypeContains(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContains(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeHasPrefix applies the HasPrefix predicate on the "bonus_scope_type" field.
+func BonusScopeTypeHasPrefix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasPrefix(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeHasSuffix applies the HasSuffix predicate on the "bonus_scope_type" field.
+func BonusScopeTypeHasSuffix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasSuffix(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeIsNil applies the IsNil predicate on the "bonus_scope_type" field.
+func BonusScopeTypeIsNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIsNull(FieldBonusScopeType))
+}
+
+// BonusScopeTypeNotNil applies the NotNil predicate on the "bonus_scope_type" field.
+func BonusScopeTypeNotNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotNull(FieldBonusScopeType))
+}
+
+// BonusScopeTypeEqualFold applies the EqualFold predicate on the "bonus_scope_type" field.
+func BonusScopeTypeEqualFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEqualFold(FieldBonusScopeType, v))
+}
+
+// BonusScopeTypeContainsFold applies the ContainsFold predicate on the "bonus_scope_type" field.
+func BonusScopeTypeContainsFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContainsFold(FieldBonusScopeType, v))
+}
+
+// BonusScopeIDEQ applies the EQ predicate on the "bonus_scope_id" field.
+func BonusScopeIDEQ(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDNEQ applies the NEQ predicate on the "bonus_scope_id" field.
+func BonusScopeIDNEQ(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNEQ(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDIn applies the In predicate on the "bonus_scope_id" field.
+func BonusScopeIDIn(vs ...int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIn(FieldBonusScopeID, vs...))
+}
+
+// BonusScopeIDNotIn applies the NotIn predicate on the "bonus_scope_id" field.
+func BonusScopeIDNotIn(vs ...int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotIn(FieldBonusScopeID, vs...))
+}
+
+// BonusScopeIDGT applies the GT predicate on the "bonus_scope_id" field.
+func BonusScopeIDGT(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGT(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDGTE applies the GTE predicate on the "bonus_scope_id" field.
+func BonusScopeIDGTE(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGTE(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDLT applies the LT predicate on the "bonus_scope_id" field.
+func BonusScopeIDLT(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLT(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDLTE applies the LTE predicate on the "bonus_scope_id" field.
+func BonusScopeIDLTE(v int64) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLTE(FieldBonusScopeID, v))
+}
+
+// BonusScopeIDIsNil applies the IsNil predicate on the "bonus_scope_id" field.
+func BonusScopeIDIsNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIsNull(FieldBonusScopeID))
+}
+
+// BonusScopeIDNotNil applies the NotNil predicate on the "bonus_scope_id" field.
+func BonusScopeIDNotNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotNull(FieldBonusScopeID))
+}
+
+// BonusPlatformEQ applies the EQ predicate on the "bonus_platform" field.
+func BonusPlatformEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldBonusPlatform, v))
+}
+
+// BonusPlatformNEQ applies the NEQ predicate on the "bonus_platform" field.
+func BonusPlatformNEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNEQ(FieldBonusPlatform, v))
+}
+
+// BonusPlatformIn applies the In predicate on the "bonus_platform" field.
+func BonusPlatformIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIn(FieldBonusPlatform, vs...))
+}
+
+// BonusPlatformNotIn applies the NotIn predicate on the "bonus_platform" field.
+func BonusPlatformNotIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotIn(FieldBonusPlatform, vs...))
+}
+
+// BonusPlatformGT applies the GT predicate on the "bonus_platform" field.
+func BonusPlatformGT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGT(FieldBonusPlatform, v))
+}
+
+// BonusPlatformGTE applies the GTE predicate on the "bonus_platform" field.
+func BonusPlatformGTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGTE(FieldBonusPlatform, v))
+}
+
+// BonusPlatformLT applies the LT predicate on the "bonus_platform" field.
+func BonusPlatformLT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLT(FieldBonusPlatform, v))
+}
+
+// BonusPlatformLTE applies the LTE predicate on the "bonus_platform" field.
+func BonusPlatformLTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLTE(FieldBonusPlatform, v))
+}
+
+// BonusPlatformContains applies the Contains predicate on the "bonus_platform" field.
+func BonusPlatformContains(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContains(FieldBonusPlatform, v))
+}
+
+// BonusPlatformHasPrefix applies the HasPrefix predicate on the "bonus_platform" field.
+func BonusPlatformHasPrefix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasPrefix(FieldBonusPlatform, v))
+}
+
+// BonusPlatformHasSuffix applies the HasSuffix predicate on the "bonus_platform" field.
+func BonusPlatformHasSuffix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasSuffix(FieldBonusPlatform, v))
+}
+
+// BonusPlatformIsNil applies the IsNil predicate on the "bonus_platform" field.
+func BonusPlatformIsNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIsNull(FieldBonusPlatform))
+}
+
+// BonusPlatformNotNil applies the NotNil predicate on the "bonus_platform" field.
+func BonusPlatformNotNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotNull(FieldBonusPlatform))
+}
+
+// BonusPlatformEqualFold applies the EqualFold predicate on the "bonus_platform" field.
+func BonusPlatformEqualFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEqualFold(FieldBonusPlatform, v))
+}
+
+// BonusPlatformContainsFold applies the ContainsFold predicate on the "bonus_platform" field.
+func BonusPlatformContainsFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContainsFold(FieldBonusPlatform, v))
 }
 
 // HasUser applies the HasEdge predicate on the "user" edge.

@@ -28,7 +28,19 @@ export interface VersionInfo {
   warning?: string
   build_type: string // "source" for manual builds, "release" for CI builds
   custom?: UpdateChannelInfo
+  /**
+   * "docker" when the backend runs inside a container (the binary lives in the
+   * image, so updates must pull a new image), otherwise "binary". Absent on
+   * older backends.
+   */
+  deploy_mode?: DeployMode
+  /** Whether the one-click in-place binary update can run on this deployment. */
+  can_self_update?: boolean
+  /** Image repository (without tag) to pull for container updates. */
+  docker_image?: string
 }
+
+export type DeployMode = 'binary' | 'docker'
 
 /**
  * Get current version

@@ -104,6 +104,8 @@ export interface User {
 export interface AdminUser extends User {
   // 管理员备注（普通用户接口不返回）
   notes: string
+  // 当前可用的渠道赠送余额合计（列表接口返回；没有赠送余额时省略）
+  bonus_balance?: number
   last_used_at?: string | null
   // 用户专属分组倍率配置 (group_id -> rate_multiplier)
   group_rates?: Record<number, number>
@@ -2268,7 +2270,7 @@ export interface CodexSessionImportResult {
 
 // ==================== Usage & Redeem Types ====================
 
-export type RedeemCodeType = 'balance' | 'concurrency' | 'subscription' | 'invitation'
+export type RedeemCodeType = 'balance' | 'concurrency' | 'subscription' | 'invitation' | 'bonus_balance'
 export type UsageRequestType = 'unknown' | 'sync' | 'stream' | 'ws_v2' | 'cyber' | 'live'
 export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
@@ -2312,6 +2314,8 @@ export interface UsageLog {
   cache_read_cost: number
   total_cost: number
   actual_cost: number
+  /** actual_cost 中由渠道赠送余额支付的部分；未使用赠送余额时不返回 */
+  bonus_cost?: number
   rate_multiplier: number
   long_context_billing_applied: boolean
   billing_type: number
@@ -2420,7 +2424,11 @@ export interface RedeemCode {
   updated_at?: string
   notes?: string
   group_id?: number | null // 订阅类型专用
-  validity_days?: number // 订阅类型专用
+  validity_days?: number // 订阅类型专用；bonus_balance 为赠送余额有效天数（0 = 永不过期）
+  // 渠道赠送余额（bonus_balance）专用：赠送范围
+  bonus_scope_type?: 'channel' | 'group' | 'platform' | ''
+  bonus_scope_id?: number
+  bonus_platform?: string
   user?: User
   group?: Group // 关联的分组
 }
@@ -2430,9 +2438,13 @@ export interface GenerateRedeemCodesRequest {
   type: RedeemCodeType
   value: number
   group_id?: number | null // 订阅类型专用
-  validity_days?: number // 订阅类型专用
+  validity_days?: number // 订阅类型专用；bonus_balance 为赠送余额有效天数（0 = 永不过期）
   expires_at?: string | null
   expires_in_days?: number
+  // 渠道赠送余额（bonus_balance）专用
+  bonus_scope_type?: 'channel' | 'group' | 'platform'
+  bonus_scope_id?: number
+  bonus_platform?: string
 }
 
 export interface BatchUpdateRedeemCodeFields {
@@ -2929,6 +2941,12 @@ export interface PromoCode {
   status: 'active' | 'disabled'
   expires_at: string | null
   notes: string | null
+  /** 发放范围：空 / 缺省 = 通用余额 */
+  bonus_scope_type?: 'channel' | 'group' | 'platform' | ''
+  bonus_scope_id?: number
+  bonus_platform?: string
+  /** 赠送余额有效天数，0 = 永不过期 */
+  bonus_validity_days?: number
   created_at: string
   updated_at: string
 }
@@ -2948,6 +2966,11 @@ export interface CreatePromoCodeRequest {
   max_uses?: number
   expires_at?: number | null
   notes?: string
+  /** 空串 / 省略 = 通用余额 */
+  bonus_scope_type?: 'channel' | 'group' | 'platform' | ''
+  bonus_scope_id?: number
+  bonus_platform?: string
+  bonus_validity_days?: number
 }
 
 export interface UpdatePromoCodeRequest {
@@ -2957,6 +2980,11 @@ export interface UpdatePromoCodeRequest {
   status?: 'active' | 'disabled'
   expires_at?: number | null
   notes?: string
+  /** 传入则覆盖；空串表示改回通用余额 */
+  bonus_scope_type?: 'channel' | 'group' | 'platform' | ''
+  bonus_scope_id?: number
+  bonus_platform?: string
+  bonus_validity_days?: number
 }
 
 // ==================== TOTP (2FA) Types ====================

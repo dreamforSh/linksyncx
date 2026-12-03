@@ -376,6 +376,10 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
+	if cmd.BalanceCost > 0 {
+		cmd.BonusScope = resolveUsageBonusScope(ctx, usageLog, p, deps)
+	}
+
 	applyCtx, cancelApply := detachedBillingContext(ctx)
 	result, err := repo.Apply(applyCtx, cmd)
 	cancelApply()
@@ -402,6 +406,46 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	return true, nil
 }
 
+// resolveUsageBonusScope 由用量记录的渠道、API Key 分组与计量平台得到赠送余额的消费范围。
+// 渠道 ID 缺失时（部分入口不经渠道映射）由赠送余额服务按分组反查。
+func resolveUsageBonusScope(ctx context.Context, usageLog *UsageLog, p *postUsageBillingParams, deps *billingDeps) BonusRequestScope {
+	if p == nil || p.APIKey == nil {
+		return BonusRequestScope{}
+	}
+	var channelID int64
+	if usageLog != nil && usageLog.ChannelID != nil {
+		channelID = *usageLog.ChannelID
+	}
+	if deps != nil && deps.billingCacheService != nil {
+		if bonus := deps.billingCacheService.bonusEligibility(); bonus != nil {
+			return bonus.ResolveBonusRequestScope(ctx, p.APIKey.Group, channelID, p.Platform)
+		}
+	}
+	scope := BonusRequestScope{ChannelID: channelID, Platform: p.Platform}
+	if p.APIKey.GroupID != nil {
+		scope.GroupID = *p.APIKey.GroupID
+	}
+	if scope.Platform == "" {
+		scope.Platform = PlatformFromAPIKey(p.APIKey)
+	}
+	return scope
+}
+
+// generalBalanceCost 返回本次扣费中由通用余额支付的部分（实际扣费减去赠送余额支付的部分）。
+func generalBalanceCost(p *postUsageBillingParams, result *UsageBillingApplyResult) float64 {
+	if p == nil || p.Cost == nil {
+		return 0
+	}
+	cost := p.Cost.ActualCost
+	if result != nil && result.BonusCost > 0 {
+		cost = QuantizeUsageBillingAmount(cost - result.BonusCost)
+	}
+	if cost < 0 {
+		return 0
+	}
+	return cost
+}
+
 func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *billingDeps, result *UsageBillingApplyResult) {
 	if p == nil || p.Cost == nil || deps == nil {
 		return
@@ -426,6 +470,11 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
 		}
 	} else if p.Cost.ActualCost > 0 && p.User != nil {
+		if result != nil && result.BonusCost > 0 && deps.billingCacheService != nil {
+			if bonus := deps.billingCacheService.bonusEligibility(); bonus != nil {
+				bonus.InvalidateUserBonus(p.User.ID)
+			}
+		}
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}
 
@@ -479,6 +528,11 @@ func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingPara
 	if p == nil || p.Cost == nil || p.User == nil || deps == nil || deps.billingCacheService == nil {
 		return
 	}
+	// 余额缓存只记通用余额；全部由赠送余额支付时通用余额不变。
+	general := generalBalanceCost(p, result)
+	if general <= 0 {
+		return
+	}
 	if result != nil && result.NewBalance != nil && deps.billingCacheService.balanceBelowEligibilityThreshold(*result.NewBalance) {
 		if err := deps.billingCacheService.InvalidateUserBalance(ctx, p.User.ID); err != nil {
 			slog.Warn("invalidate balance cache after exhausted deduction failed",
@@ -494,13 +548,13 @@ func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingPara
 		// 在途预留开启时同步扣减余额缓存：计费任务结束后才会释放预留，
 		// 必须保证此时准入读取的缓存余额已反映本次扣费，否则释放与扣减之间
 		// 仍存在「在途=0 且余额未扣」的窗口。本函数运行在计费 worker 中，不在请求热路径。
-		err := deps.billingCacheService.DeductBalanceCache(ctx, p.User.ID, p.Cost.ActualCost)
+		err := deps.billingCacheService.DeductBalanceCache(ctx, p.User.ID, general)
 		if err == nil {
 			return
 		}
 		logger.LegacyPrintf("service.gateway", "Warning: sync deduct balance cache failed for user %d, falling back to queue: %v", p.User.ID, err)
 	}
-	deps.billingCacheService.QueueDeductBalance(p.User.ID, p.Cost.ActualCost)
+	deps.billingCacheService.QueueDeductBalance(p.User.ID, general)
 }
 
 // notifyBalanceLow sends balance low notification after deduction.
@@ -522,6 +576,10 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 		return
 	}
 
+	general := generalBalanceCost(p, result)
+	if general <= 0 {
+		return
+	}
 	oldBalance := resolveOldBalance(p, result)
 	slog.Debug("notifyBalanceLow: calling CheckBalanceAfterDeduction",
 		"user_id", p.User.ID,
@@ -531,14 +589,14 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 		"threshold", p.User.BalanceNotifyThreshold,
 		"result_has_new_balance", result != nil && result.NewBalance != nil,
 	)
-	deps.balanceNotifyService.CheckBalanceAfterDeduction(ctx, p.User, oldBalance, p.Cost.ActualCost)
+	deps.balanceNotifyService.CheckBalanceAfterDeduction(ctx, p.User, oldBalance, general)
 }
 
 // resolveOldBalance returns the pre-deduction balance.
 // Prefers the DB transaction result (newBalance + cost) over snapshot.
 func resolveOldBalance(p *postUsageBillingParams, result *UsageBillingApplyResult) float64 {
 	if result != nil && result.NewBalance != nil {
-		return *result.NewBalance + p.Cost.ActualCost
+		return *result.NewBalance + generalBalanceCost(p, result)
 	}
 	// Legacy fallback: snapshot balance from request context
 	return p.User.Balance

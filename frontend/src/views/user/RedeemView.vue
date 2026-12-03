@@ -101,6 +101,18 @@
                     <p v-if="redeemResult.type === 'balance'" class="font-medium">
                       {{ t('redeem.added') }}: ${{ redeemResult.value.toFixed(2) }}
                     </p>
+                    <template v-else-if="isBonusType(redeemResult.type)">
+                      <p class="font-medium" data-test="redeem-bonus-added">
+                        {{ t('redeem.added') }}:
+                        {{ t('bonusBalance.redeemAdded', { amount: '$' + redeemResult.value.toFixed(2) }) }}
+                      </p>
+                      <p class="text-xs">
+                        {{ bonusScopeText(redeemResult) }}
+                        <span v-if="redeemResult.validity_days">
+                          · {{ t('bonusBalance.validityDaysShort', { days: redeemResult.validity_days }) }}</span
+                        >
+                      </p>
+                    </template>
                     <p v-else-if="redeemResult.type === 'concurrency'" class="font-medium">
                       {{ t('redeem.added') }}: {{ redeemResult.value }}
                       {{ t('redeem.concurrentRequests') }}
@@ -284,6 +296,13 @@
                   <p class="text-xs text-gray-500 dark:text-dark-400">
                     {{ formatDateTime(item.used_at) }}
                   </p>
+                  <p
+                    v-if="isBonusType(item.type)"
+                    class="text-xs text-amber-600 dark:text-amber-400"
+                    data-test="history-bonus-scope"
+                  >
+                    {{ bonusScopeText(item) }}
+                  </p>
                 </div>
               </div>
               <div class="text-right">
@@ -372,9 +391,12 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
+import type { RedeemResult } from '@/api/redeem'
+import { bonusBalanceAPI } from '@/api/bonusBalance'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
+import { bonusScopeLabel } from '@/utils/bonusBalance'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -385,15 +407,7 @@ const user = computed(() => authStore.user)
 
 const redeemCode = ref('')
 const submitting = ref(false)
-const redeemResult = ref<{
-  message: string
-  type: string
-  value: number
-  new_balance?: number
-  new_concurrency?: number
-  group_name?: string
-  validity_days?: number
-} | null>(null)
+const redeemResult = ref<RedeemResult | null>(null)
 const errorMessage = ref('')
 
 // History data
@@ -407,8 +421,49 @@ let loadedHistoryPageSize = 20
 const contactInfo = ref('')
 
 // Helper functions for history display
+// 渠道赠送余额按金额展示，配色/图标与余额一致
 const isBalanceType = (type: string) => {
-  return type === 'balance' || type === 'admin_balance' || type === 'group_transfer'
+  return (
+    type === 'balance' ||
+    type === 'admin_balance' ||
+    type === 'group_transfer' ||
+    type === 'bonus_balance'
+  )
+}
+
+const isBonusType = (type: string) => type === 'bonus_balance'
+
+// 赠送范围名称：兑换码记录里只有范围 ID，名称从用户自己的赠送余额概览解析（按需加载一次）
+const bonusScopeNames = ref<Map<string, string>>(new Map())
+let bonusScopeNamesRequested = false
+const scopeKey = (type: string, id?: number) => `${type}:${id ?? ''}`
+const ensureBonusScopeNames = async () => {
+  if (bonusScopeNamesRequested) return
+  bonusScopeNamesRequested = true
+  try {
+    const overview = await bonusBalanceAPI.getOverview()
+    const names = new Map<string, string>()
+    for (const scope of [...(overview.scopes || []), ...(overview.balances || [])]) {
+      if (scope.scope_type !== 'platform' && scope.scope_id && scope.scope_name) {
+        names.set(scopeKey(scope.scope_type, scope.scope_id), scope.scope_name)
+      }
+    }
+    bonusScopeNames.value = names
+  } catch (error) {
+    bonusScopeNamesRequested = false
+    console.error('Failed to load bonus balance scopes:', error)
+  }
+}
+
+const bonusScopeText = (item: Pick<RedeemHistoryItem, 'bonus_scope_type' | 'bonus_scope_id' | 'bonus_platform'>) => {
+  const scopeType = item.bonus_scope_type || ''
+  if (!scopeType) return t('bonusBalance.redeemType')
+  return bonusScopeLabel(t, {
+    scope_type: scopeType,
+    scope_id: item.bonus_scope_id,
+    platform: item.bonus_platform,
+    scope_name: bonusScopeNames.value.get(scopeKey(scopeType, item.bonus_scope_id))
+  })
 }
 
 const isSubscriptionType = (type: string) => {
@@ -433,6 +488,8 @@ const getHistoryItemTitle = (item: RedeemHistoryItem) => {
     return item.value >= 0 ? t('redeem.concurrencyAddedAdmin') : t('redeem.concurrencyReducedAdmin')
   } else if (item.type === 'subscription') {
     return t('redeem.subscriptionAssigned')
+  } else if (item.type === 'bonus_balance') {
+    return t('bonusBalance.redeemHistoryTitle')
   }
   return t('common.unknown')
 }
@@ -460,6 +517,9 @@ const fetchHistory = async (page = 1) => {
     const result = await redeemAPI.getHistory(page, pageSize)
     if (request !== historyRequest) return
     history.value = result.items
+    if (result.items.some((item) => isBonusType(item.type) && item.bonus_scope_type !== 'platform')) {
+      void ensureBonusScopeNames()
+    }
     historyTotal.value = result.total
     historyPage.value = page
     historyPageSize.value = pageSize
@@ -488,6 +548,11 @@ const handleRedeem = async () => {
     const result = await redeemAPI.redeem(redeemCode.value.trim())
 
     redeemResult.value = result
+    if (isBonusType(result.type)) {
+      // 新到账的赠送范围可能不在已缓存的名称里，强制重新解析
+      bonusScopeNamesRequested = false
+      void ensureBonusScopeNames()
+    }
 
     // Refresh user data to get updated balance/concurrency
     try {

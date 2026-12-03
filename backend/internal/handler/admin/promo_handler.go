@@ -32,6 +32,11 @@ type CreatePromoCodeRequest struct {
 	MaxUses     int     `json:"max_uses" binding:"min=0"`              // 最大使用次数，0=无限
 	ExpiresAt   *int64  `json:"expires_at"`                            // 过期时间戳（秒）
 	Notes       string  `json:"notes"`                                 // 备注
+	// 赠送范围：为空时加到通用余额，否则发放为该范围的赠送余额
+	BonusScopeType    string `json:"bonus_scope_type" binding:"omitempty,oneof=channel group platform"`
+	BonusScopeID      int64  `json:"bonus_scope_id"`
+	BonusPlatform     string `json:"bonus_platform"`
+	BonusValidityDays int    `json:"bonus_validity_days" binding:"min=0,max=3650"`
 }
 
 // UpdatePromoCodeRequest represents update promo code request
@@ -42,6 +47,11 @@ type UpdatePromoCodeRequest struct {
 	Status      *string  `json:"status" binding:"omitempty,oneof=active disabled"`
 	ExpiresAt   *int64   `json:"expires_at"`
 	Notes       *string  `json:"notes"`
+	// BonusScopeType 传入时覆盖赠送范围；传空串表示改回通用余额
+	BonusScopeType    *string `json:"bonus_scope_type"`
+	BonusScopeID      int64   `json:"bonus_scope_id"`
+	BonusPlatform     string  `json:"bonus_platform"`
+	BonusValidityDays *int    `json:"bonus_validity_days" binding:"omitempty,min=0,max=3650"`
 }
 
 // List handles listing all promo codes with pagination
@@ -102,10 +112,12 @@ func (h *PromoHandler) Create(c *gin.Context) {
 	}
 
 	input := &service.CreatePromoCodeInput{
-		Code:        req.Code,
-		BonusAmount: req.BonusAmount,
-		MaxUses:     req.MaxUses,
-		Notes:       req.Notes,
+		Code:              req.Code,
+		BonusAmount:       req.BonusAmount,
+		MaxUses:           req.MaxUses,
+		Notes:             req.Notes,
+		BonusScope:        bonusScopeFromRequest(req.BonusScopeType, req.BonusScopeID, req.BonusPlatform),
+		BonusValidityDays: req.BonusValidityDays,
 	}
 
 	if req.ExpiresAt != nil {
@@ -138,11 +150,16 @@ func (h *PromoHandler) Update(c *gin.Context) {
 	}
 
 	input := &service.UpdatePromoCodeInput{
-		Code:        req.Code,
-		BonusAmount: req.BonusAmount,
-		MaxUses:     req.MaxUses,
-		Status:      req.Status,
-		Notes:       req.Notes,
+		Code:              req.Code,
+		BonusAmount:       req.BonusAmount,
+		MaxUses:           req.MaxUses,
+		Status:            req.Status,
+		Notes:             req.Notes,
+		BonusValidityDays: req.BonusValidityDays,
+	}
+	if req.BonusScopeType != nil {
+		input.BonusScopeSet = true
+		input.BonusScope = bonusScopeFromRequest(*req.BonusScopeType, req.BonusScopeID, req.BonusPlatform)
 	}
 
 	if req.ExpiresAt != nil {

@@ -7,6 +7,9 @@ import (
 )
 
 type User struct {
+	// BonusBalanceTotal 当前可用的渠道赠送余额合计（仅管理端列表填充，不落 users 表）。
+	BonusBalanceTotal *float64
+
 	ID             int64
 	Email          string
 	Username       string

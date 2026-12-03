@@ -40,8 +40,8 @@
           v-if="dropdownOpen"
           ref="dropdownRef"
           data-align="start"
-        class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
-          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-72'"
+        class="absolute left-0 z-50 mt-2 max-w-[calc(100vw-2rem)] overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
+          :class="dropdownWidthClass"
         >
           <!-- Header with refresh button -->
           <div
@@ -331,6 +331,76 @@
                     {{ t("version.sourceModeHint") }}
                   </p>
                 </div>
+              </div>
+
+              <!-- Priority 4a: Update available inside a container - the binary lives in
+                   the image, so show the image pull guide instead of the in-place update -->
+              <div
+                v-else-if="hasUpdate && isReleaseBuild && isContainerDeploy"
+                class="space-y-2"
+                data-testid="docker-update-guide"
+              >
+                <div
+                  class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/50 dark:bg-amber-900/20"
+                >
+                  <div
+                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/50"
+                  >
+                    <Icon
+                      name="download"
+                      size="sm"
+                      :stroke-width="2"
+                      class="text-amber-600 dark:text-amber-400"
+                    />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <p
+                      class="text-sm font-medium text-amber-700 dark:text-amber-300"
+                    >
+                      {{ t("version.updateAvailable") }}
+                    </p>
+                    <p class="text-xs text-amber-600/70 dark:text-amber-400/70">
+                      v{{ latestVersion }}
+                    </p>
+                  </div>
+                </div>
+
+                <p class="px-0.5 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
+                  {{ t("version.dockerUpdateHint") }}
+                </p>
+
+                <div
+                  class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600"
+                >
+                  <div
+                    class="flex items-center justify-between border-b border-gray-200 bg-gray-100 px-2 py-1.5 dark:border-dark-600 dark:bg-dark-700"
+                  >
+                    <span
+                      class="text-[11px] font-medium text-gray-500 dark:text-dark-300"
+                      >{{ t("version.deployDocker") }}</span
+                    >
+                    <button
+                      @click="copyToClipboard(dockerUpdateCommand)"
+                      class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:text-dark-400 dark:hover:bg-dark-600 dark:hover:text-dark-200"
+                    >
+                      <Icon
+                        :name="copied ? 'check' : 'copy'"
+                        size="xs"
+                        :stroke-width="2"
+                        :class="copied ? 'text-green-500' : ''"
+                      />
+                      {{ copied ? t("version.copied") : t("version.copyCommand") }}
+                    </button>
+                  </div>
+                  <code
+                    class="block select-all whitespace-pre-wrap break-all bg-gray-50 p-2.5 font-mono text-[10px] leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-dark-300"
+                    >{{ dockerUpdateCommand }}</code
+                  >
+                </div>
+
+                <p class="px-0.5 text-[11px] leading-4 text-gray-400 dark:text-dark-500">
+                  {{ t("version.dockerLatestTagHint") }}
+                </p>
               </div>
 
               <!-- Priority 4: Update available for release build - show update button -->
@@ -627,6 +697,21 @@
                               >
                             </div>
 
+                            <!-- Container: the image tag decides the version, no in-place rollback -->
+                            <p
+                              v-if="isContainerDeploy"
+                              class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-blue-600 dark:text-blue-400"
+                            >
+                              <Icon
+                                name="infoCircle"
+                                size="xs"
+                                :stroke-width="2"
+                                class="mt-px flex-shrink-0"
+                              />
+                              {{ t("version.dockerRollbackHint") }}
+                            </p>
+
+                            <template v-else>
                             <p
                               class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-amber-600 dark:text-amber-400"
                             >
@@ -685,12 +770,76 @@
                                     })
                               }}</span>
                             </button>
+                            </template>
                           </div>
                         </transition>
                       </template>
                     </div>
                   </transition>
                 </div>
+              </div>
+
+              <!-- Release details: changelog (sanitized markdown), publish time, release page -->
+              <div
+                v-if="showReleaseSection && releaseInfo"
+                class="mt-2 border-t border-gray-100 pt-2 dark:border-dark-700"
+                data-testid="release-notes-section"
+              >
+                <button
+                  @click="toggleReleaseNotes"
+                  class="group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-700/50 dark:hover:text-dark-200"
+                >
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <Icon name="document" size="xs" :stroke-width="2" />
+                    <span class="truncate">{{
+                      t("version.releaseNotesFor", { version: latestVersion })
+                    }}</span>
+                  </span>
+                  <Icon
+                    name="chevronDown"
+                    size="xs"
+                    :stroke-width="2"
+                    class="flex-shrink-0 transition-transform duration-200"
+                    :class="{ 'rotate-180': releaseNotesOpen }"
+                  />
+                </button>
+
+                <transition name="rollback">
+                  <div v-if="releaseNotesOpen" class="mt-2 space-y-2">
+                    <div
+                      class="flex items-center justify-between gap-2 px-0.5 text-[11px] text-gray-400 dark:text-dark-500"
+                    >
+                      <span class="truncate font-medium text-gray-600 dark:text-dark-300">{{
+                        releaseInfo.name || `v${latestVersion}`
+                      }}</span>
+                      <span v-if="releasePublishedAt" class="flex-shrink-0 tabular-nums">{{
+                        t("version.publishedAt", { date: releasePublishedAt })
+                      }}</span>
+                    </div>
+                    <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderReleaseNotes (DOMPurify) -->
+                    <div
+                      v-if="releaseNotesHtml"
+                      class="release-notes max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs leading-relaxed text-gray-600 dark:border-dark-600 dark:bg-dark-900 dark:text-dark-300"
+                      v-html="releaseNotesHtml"
+                    ></div>
+                    <p
+                      v-else
+                      class="py-2 text-center text-xs text-gray-400 dark:text-dark-500"
+                    >
+                      {{ t("version.noReleaseNotes") }}
+                    </p>
+                    <a
+                      v-if="hasReleasePage"
+                      :href="releaseInfo.html_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="flex items-center justify-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-dark-200"
+                    >
+                      {{ t("version.openReleasePage") }}
+                      <Icon name="externalLink" size="xs" :stroke-width="2" />
+                    </a>
+                  </div>
+                </transition>
               </div>
             </template>
           </div>
@@ -725,6 +874,7 @@ import {
   waitForServiceRestart,
 } from "@/utils/serviceRestart";
 import Icon from "@/components/icons/Icon.vue";
+import { renderReleaseNotes } from "@/utils/releaseNotes";
 
 const GITHUB_REPO = "dreamforSh/linksyncx";
 const CUSTOM_TAG_PREFIX = "custom-v";
@@ -753,6 +903,39 @@ const latestVersion = computed(() => appStore.latestVersion);
 const hasUpdate = computed(() => appStore.hasUpdate);
 const releaseInfo = computed(() => appStore.releaseInfo);
 const buildType = computed(() => appStore.buildType);
+// 容器部署：二进制在镜像层里，原地替换会随容器重建丢失，改为给出拉取新镜像的指引。
+const isContainerDeploy = computed(() => appStore.deployMode === "docker");
+const dockerImage = computed(() => appStore.dockerImage || DOCKER_IMAGE);
+
+// Release details panel (changelog)
+const releaseNotesOpen = ref(false);
+const releaseNotesHtml = computed(() =>
+  renderReleaseNotes(releaseInfo.value?.body),
+);
+const releasePublishedAt = computed(() => {
+  const raw = releaseInfo.value?.published_at;
+  if (!raw) return "";
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+});
+const hasReleasePage = computed(() => {
+  const url = releaseInfo.value?.html_url || "";
+  return url !== "" && url !== "#";
+});
+
+const dockerUpdateCommand = computed(() => {
+  const imageRef = `${dockerImage.value}:${latestVersion.value}`;
+  return [
+    `# ${t("version.dockerPullImage")}`,
+    `docker pull ${imageRef}`,
+    "",
+    `# ${t("version.dockerEditCompose")}`,
+    `image: ${imageRef}`,
+    "",
+    `# ${t("version.dockerRecreate")}`,
+    "docker compose up -d",
+  ].join("\n");
+});
 
 // Update process states (local to this component)
 const updating = ref(false);
@@ -803,7 +986,7 @@ const dockerRollbackCommand = computed(() => {
   if (!selectedRollbackVersion.value) return "";
   return [
     `# ${t("version.dockerEditCompose")}`,
-    `image: ${DOCKER_IMAGE}:${selectedRollbackVersion.value}`,
+    `image: ${dockerImage.value}:${selectedRollbackVersion.value}`,
     "",
     `# ${t("version.dockerRecreate")}`,
     "docker compose up -d",
@@ -818,6 +1001,28 @@ const activeManualCommand = computed(() =>
 
 // Only show update check for release builds (binary/docker deployment)
 const isReleaseBuild = computed(() => buildType.value === "release");
+
+// 发布详情在出错/待重启状态下让位给主操作区。
+const showReleaseSection = computed(
+  () =>
+    !!releaseInfo.value &&
+    !updateError.value &&
+    !(updateSuccess.value && needRestart.value),
+);
+
+const dropdownWidthClass = computed(() => {
+  if (
+    (showReleaseSection.value && releaseNotesOpen.value) ||
+    (hasUpdate.value && isReleaseBuild.value && isContainerDeploy.value)
+  ) {
+    return "w-[22rem]";
+  }
+  return rollbackPanelOpen.value && isReleaseBuild.value ? "w-80" : "w-72";
+});
+
+function toggleReleaseNotes() {
+  releaseNotesOpen.value = !releaseNotesOpen.value;
+}
 
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value;
@@ -871,7 +1076,7 @@ function resetRollbackState() {
   rollbackVersionsError.value = "";
   selectedRollbackVersion.value = "";
   rollbackError.value = "";
-  manualTab.value = "script";
+  manualTab.value = isContainerDeploy.value ? "docker" : "script";
 }
 
 async function toggleRollbackPanel() {
@@ -892,6 +1097,7 @@ async function loadRollbackVersions() {
   if (!isAdmin.value) return;
   rollbackVersionsLoading.value = true;
   rollbackVersionsError.value = "";
+  if (isContainerDeploy.value) manualTab.value = "docker";
   try {
     const data = await getRollbackVersions();
     rollbackVersions.value = data.versions || [];
@@ -1030,6 +1236,100 @@ onBeforeUnmount(() => {
 .rollback-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+/* Compact typography for the sanitized release notes (v-html content). Colors
+   derive from the container's text color so light and dark themes both work. */
+.release-notes {
+  overflow-wrap: anywhere;
+}
+
+.release-notes :deep(h1),
+.release-notes :deep(h2),
+.release-notes :deep(h3),
+.release-notes :deep(h4) {
+  margin: 0.75em 0 0.35em;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.release-notes :deep(h1:first-child),
+.release-notes :deep(h2:first-child),
+.release-notes :deep(h3:first-child),
+.release-notes :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.release-notes :deep(p) {
+  margin: 0.4em 0;
+}
+
+.release-notes :deep(ul),
+.release-notes :deep(ol) {
+  margin: 0.35em 0;
+  padding-left: 1.25em;
+}
+
+.release-notes :deep(ul) {
+  list-style: disc;
+}
+
+.release-notes :deep(ol) {
+  list-style: decimal;
+}
+
+.release-notes :deep(li) {
+  margin: 0.15em 0;
+}
+
+.release-notes :deep(a) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.release-notes :deep(code) {
+  border-radius: 0.25rem;
+  background-color: rgb(127 127 127 / 0.15);
+  padding: 0.05em 0.3em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.95em;
+}
+
+.release-notes :deep(pre) {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  border-radius: 0.375rem;
+  background-color: rgb(127 127 127 / 0.12);
+  padding: 0.5em 0.65em;
+}
+
+.release-notes :deep(pre code) {
+  background: transparent;
+  padding: 0;
+}
+
+.release-notes :deep(blockquote) {
+  margin: 0.5em 0;
+  border-left: 3px solid rgb(127 127 127 / 0.35);
+  padding-left: 0.6em;
+}
+
+.release-notes :deep(hr) {
+  margin: 0.75em 0;
+  border-color: rgb(127 127 127 / 0.25);
+}
+
+.release-notes :deep(table) {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.release-notes :deep(th),
+.release-notes :deep(td) {
+  border: 1px solid rgb(127 127 127 / 0.25);
+  padding: 0.2em 0.45em;
 }
 
 .line-clamp-3 {

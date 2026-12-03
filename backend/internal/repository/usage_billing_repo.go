@@ -179,12 +179,22 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		// 先扣本次请求范围内的赠送余额，剩余部分扣通用余额（保持原有透支语义）。
+		bonusPaid, err := consumeUsageBillingBonus(ctx, tx, cmd.UserID, []*service.UsageBillingCommand{cmd}, []bool{true})
 		if err != nil {
 			return err
 		}
-		result.NewBalance = &newBalance
-		result.BalanceOverdrafted = !sufficient
+		bonus := bonusPaid[0]
+		result.BonusCost = bonus.InexactFloat64()
+		general := usageBillingAmount(cmd.BalanceCost).Sub(bonus)
+		if general.IsPositive() {
+			newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, general.InexactFloat64())
+			if err != nil {
+				return err
+			}
+			result.NewBalance = &newBalance
+			result.BalanceOverdrafted = !sufficient
+		}
 	}
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。

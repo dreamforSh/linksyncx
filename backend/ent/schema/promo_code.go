@@ -41,6 +41,23 @@ func (PromoCode) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,8)"}).
 			Default(0).
 			Comment("赠送余额金额"),
+		field.String("bonus_scope_type").
+			MaxLen(20).
+			Optional().
+			Nillable().
+			Comment("赠送范围：空=通用余额，channel/group/platform=渠道专用赠送余额"),
+		field.Int64("bonus_scope_id").
+			Optional().
+			Nillable().
+			Comment("赠送范围 ID（渠道或分组）"),
+		field.String("bonus_platform").
+			MaxLen(50).
+			Optional().
+			Nillable().
+			Comment("赠送范围平台"),
+		field.Int("bonus_validity_days").
+			Default(0).
+			Comment("赠送余额有效天数，0 表示不过期"),
 		field.Int("max_uses").
 			Default(0).
 			Comment("最大使用次数，0表示无限制"),

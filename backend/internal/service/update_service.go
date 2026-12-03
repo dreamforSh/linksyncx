@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bufio"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -20,11 +22,16 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
 )
 
 var (
 	ErrNoUpdateAvailable         = infraerrors.Conflict("ALREADY_UP_TO_DATE", "no update available; current version is latest")
 	ErrRollbackVersionNotAllowed = infraerrors.BadRequest("ROLLBACK_VERSION_NOT_ALLOWED", "version is not in the allowed rollback list")
+	// ErrSelfUpdateUnsupported is returned when the process runs inside a container:
+	// the binary lives in the image layer, so an in-place swap would be lost when
+	// the container is recreated. Containers are updated by pulling a new image.
+	ErrSelfUpdateUnsupported = infraerrors.Conflict("SELF_UPDATE_UNSUPPORTED_IN_CONTAINER", "in-place update is not supported inside a container; pull the new image and recreate the container instead")
 )
 
 const (
@@ -32,10 +39,12 @@ const (
 	updateCacheTTL   = 1200 // 20 minutes
 	customGitHubRepo = "dreamforSh/linksyncx"
 	customTagPrefix  = "custom-v"
-
-	// Security: allowed download domains for updates
-	allowedDownloadHost = "github.com"
-	allowedAssetHost    = "objects.githubusercontent.com"
+	// customDockerImage is the image published by .github/workflows/custom-release.yml.
+	customDockerImage = "ghcr.io/dreamforsh/linksyncx"
+	// customChecksumAsset is the sha256sum manifest attached to every custom release.
+	customChecksumAsset = "checksums.txt"
+	// updaterUserAgentProduct is the only identity sent with update traffic.
+	updaterUserAgentProduct = "linksyncx"
 
 	// Security: max download size (500MB)
 	maxDownloadSize = 500 * 1024 * 1024
@@ -45,6 +54,22 @@ const (
 	// Fetch enough entries to find custom tags even if this fork also carries upstream releases.
 	customReleaseFetchPageSize = 100
 )
+
+// allowedUpdateHosts lists the only hosts update traffic (API metadata, asset
+// downloads and their redirects) may reach. GitHub serves release assets from
+// release-assets.githubusercontent.com since 2025 (verified 2026-12-02: both the
+// browser_download_url and the API asset URL 302 there); objects.githubusercontent.com
+// is the legacy asset host and still appears for older releases.
+var allowedUpdateHosts = map[string]struct{}{
+	"github.com":                           {},
+	"api.github.com":                       {},
+	"objects.githubusercontent.com":        {},
+	"release-assets.githubusercontent.com": {},
+}
+
+// customVersionPattern accepts only the four-part numeric versions produced by
+// the custom release workflow (custom-v<upstream major.minor.patch>.<revision>).
+var customVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // UpdateCache defines cache operations for update service
 type UpdateCache interface {
@@ -66,6 +91,7 @@ type UpdateService struct {
 	githubClient   GitHubReleaseClient
 	currentVersion string
 	buildType      string // "source" for manual builds, "release" for CI builds
+	deployEnv      sysutil.DeployEnvironment
 }
 
 // NewUpdateService creates a new UpdateService
@@ -75,7 +101,33 @@ func NewUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, versi
 		githubClient:   githubClient,
 		currentVersion: version,
 		buildType:      buildType,
+		deployEnv:      sysutil.DetectDeployEnvironment(),
 	}
+}
+
+// UpdaterUserAgent returns the User-Agent for update traffic. It names only the
+// gateway product and its version; no instance, user or upstream project details.
+func UpdaterUserAgent(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" || !isUserAgentToken(version) {
+		return updaterUserAgentProduct
+	}
+	return updaterUserAgentProduct + "/" + version
+}
+
+func isUserAgentToken(value string) bool {
+	if len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case r == '.' || r == '-' || r == '_' || r == '+':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // UpdateChannelInfo describes one independent update stream.
@@ -97,6 +149,13 @@ type UpdateInfo struct {
 	Warning        string            `json:"warning,omitempty"`
 	BuildType      string            `json:"build_type"` // "source" or "release"
 	Custom         UpdateChannelInfo `json:"custom"`
+	// DeployMode is "docker" when running inside a container, otherwise "binary".
+	DeployMode string `json:"deploy_mode"`
+	// CanSelfUpdate reports whether the one-click in-place binary update can run
+	// here: a release build that is not running inside a container.
+	CanSelfUpdate bool `json:"can_self_update"`
+	// DockerImage is the image repository (without tag) to pull for container updates.
+	DockerImage string `json:"docker_image"`
 }
 
 // ReleaseInfo contains GitHub release details
@@ -177,6 +236,9 @@ func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInf
 // PerformUpdate downloads and applies the update
 // Uses atomic file replacement pattern for safe in-place updates
 func (s *UpdateService) PerformUpdate(ctx context.Context) error {
+	if err := s.ensureSelfUpdateSupported(); err != nil {
+		return err
+	}
 	info, err := s.CheckUpdate(ctx, true)
 	if err != nil {
 		return err
@@ -192,35 +254,34 @@ func (s *UpdateService) PerformUpdate(ctx context.Context) error {
 	return s.applyReleaseAssets(ctx, info.Custom.ReleaseInfo.Assets)
 }
 
+// ensureSelfUpdateSupported rejects binary replacement inside containers.
+func (s *UpdateService) ensureSelfUpdateSupported() error {
+	if s.deployEnv.InContainer() {
+		return ErrSelfUpdateUnsupported
+	}
+	return nil
+}
+
 // applyReleaseAssets downloads the platform archive from the given release assets,
 // verifies its checksum, and atomically swaps the running binary.
 // Shared by PerformUpdate (latest) and RollbackToVersion (specific older version).
 func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []Asset) error {
-	archiveName := s.getArchiveName()
-	var archive *Asset
-	var checksum *Asset
-	for i := range releaseAssets {
-		asset := &releaseAssets[i]
-		if strings.Contains(asset.Name, archiveName) && !strings.HasSuffix(asset.Name, ".txt") {
-			archive = asset
-		}
-		if asset.Name == "checksums.txt" {
-			checksum = asset
-		}
-	}
+	archive, checksum := selectReleaseAssets(releaseAssets, runtime.GOOS, runtime.GOARCH)
 	if archive == nil {
 		return fmt.Errorf("no compatible release found for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
+	// SECURITY: every published release carries a sha256 manifest; refuse to
+	// install an archive that cannot be verified.
+	if checksum == nil {
+		return fmt.Errorf("release is missing %s; refusing to install an unverified binary", customChecksumAsset)
+	}
 	downloadURL := archive.authenticatedURL()
-	if err := validateDownloadURL(downloadURL); err != nil {
+	if err := ValidateUpdateDownloadURL(downloadURL); err != nil {
 		return fmt.Errorf("invalid download URL: %w", err)
 	}
-	var checksumURL string
-	if checksum != nil {
-		checksumURL = checksum.authenticatedURL()
-		if err := validateDownloadURL(checksumURL); err != nil {
-			return fmt.Errorf("invalid checksum URL: %w", err)
-		}
+	checksumURL := checksum.authenticatedURL()
+	if err := ValidateUpdateDownloadURL(checksumURL); err != nil {
+		return fmt.Errorf("invalid checksum URL: %w", err)
 	}
 
 	// Get current executable path
@@ -249,11 +310,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 		return fmt.Errorf("download failed: %w", err)
 	}
 
-	// Verify checksum if available
-	if checksumURL != "" {
-		if err := s.verifyChecksum(ctx, archivePath, checksumURL); err != nil {
-			return fmt.Errorf("checksum verification failed: %w", err)
-		}
+	// Verify checksum before touching anything on disk
+	if err := s.verifyChecksum(ctx, archivePath, checksumURL); err != nil {
+		return fmt.Errorf("checksum verification failed: %w", err)
 	}
 
 	// Extract binary from archive
@@ -297,6 +356,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 
 // Rollback restores the previous version
 func (s *UpdateService) Rollback() error {
+	if err := s.ensureSelfUpdateSupported(); err != nil {
+		return err
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("failed to get executable path: %w", err)
@@ -344,6 +406,9 @@ func (s *UpdateService) ListRollbackVersions(ctx context.Context) ([]RollbackVer
 // The target must be one of the versions returned by ListRollbackVersions;
 // anything else (including the current version) is rejected.
 func (s *UpdateService) RollbackToVersion(ctx context.Context, version string) error {
+	if err := s.ensureSelfUpdateSupported(); err != nil {
+		return err
+	}
 	target := normalizeCustomVersion(strings.TrimSpace(version))
 	if target == "" {
 		return ErrRollbackVersionNotAllowed
@@ -494,35 +559,63 @@ func (s *UpdateService) downloadFile(ctx context.Context, downloadURL, dest stri
 	return s.githubClient.DownloadFile(ctx, downloadURL, dest, maxDownloadSize)
 }
 
-func (s *UpdateService) getArchiveName() string {
-	osName := runtime.GOOS
-	arch := runtime.GOARCH
-	return fmt.Sprintf("%s_%s", osName, arch)
+// selectReleaseAssets picks the archive for goos/goarch and the checksum
+// manifest. Release archives are named sub2api_<version>_<os>_<arch>.tar.gz
+// (Windows: .zip); the "_<os>_<arch>." anchor keeps e.g. linux_amd64 from
+// matching a hypothetical linux_amd64v3 asset.
+func selectReleaseAssets(assets []Asset, goos, goarch string) (archive, checksum *Asset) {
+	platform := "_" + goos + "_" + goarch + "."
+	for i := range assets {
+		asset := &assets[i]
+		name := strings.TrimSpace(asset.Name)
+		if name == customChecksumAsset {
+			checksum = asset
+			continue
+		}
+		if !strings.Contains(name, platform) {
+			continue
+		}
+		if strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".tgz") || strings.HasSuffix(name, ".zip") {
+			archive = asset
+		}
+	}
+	return archive, checksum
 }
 
-// validateDownloadURL checks if the URL is from an allowed domain
-// SECURITY: This prevents SSRF and ensures downloads only come from trusted GitHub domains
-func validateDownloadURL(rawURL string) error {
+// IsAllowedUpdateHost reports whether host (without port) may serve update traffic.
+func IsAllowedUpdateHost(host string) bool {
+	_, ok := allowedUpdateHosts[strings.ToLower(strings.TrimSuffix(host, "."))]
+	return ok
+}
+
+// ValidateUpdateDownloadURL checks that rawURL is an HTTPS URL on an allowed GitHub host.
+// SECURITY: This prevents SSRF and ensures downloads only come from trusted GitHub
+// domains. The GitHub client applies it to every redirect hop as well.
+func ValidateUpdateDownloadURL(rawURL string) error {
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
 		return fmt.Errorf("invalid URL: %w", err)
 	}
+	return ValidateUpdateURL(parsedURL)
+}
 
-	// Must be HTTPS
-	if parsedURL.Scheme != "https" {
+// ValidateUpdateURL is ValidateUpdateDownloadURL for an already parsed URL.
+func ValidateUpdateURL(u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("invalid URL: empty")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
 		return fmt.Errorf("only HTTPS URLs are allowed")
 	}
-
-	// Check against allowed hosts
-	host := parsedURL.Host
-	// GitHub release URLs can be from github.com or objects.githubusercontent.com
-	if host != allowedDownloadHost &&
-		!strings.HasSuffix(host, "."+allowedDownloadHost) &&
-		host != allowedAssetHost &&
-		!strings.HasSuffix(host, "."+allowedAssetHost) {
-		return fmt.Errorf("download from untrusted host: %s", host)
+	if u.User != nil {
+		return fmt.Errorf("URLs with credentials are not allowed")
 	}
-
+	if port := u.Port(); port != "" && port != "443" {
+		return fmt.Errorf("download from untrusted port: %s", port)
+	}
+	if !IsAllowedUpdateHost(u.Hostname()) {
+		return fmt.Errorf("download from untrusted host: %s", u.Hostname())
+	}
 	return nil
 }
 
@@ -552,8 +645,9 @@ func (s *UpdateService) verifyChecksum(ctx context.Context, filePath, checksumUR
 	for scanner.Scan() {
 		line := scanner.Text()
 		parts := strings.Fields(line)
-		if len(parts) == 2 && parts[1] == fileName {
-			if parts[0] == actualHash {
+		// sha256sum prints "<hash>  <name>" (text mode) or "<hash> *<name>" (binary mode).
+		if len(parts) == 2 && strings.TrimPrefix(parts[1], "*") == fileName {
+			if strings.EqualFold(parts[0], actualHash) {
 				return nil
 			}
 			return fmt.Errorf("checksum mismatch: expected %s, got %s", parts[0], actualHash)
@@ -569,6 +663,11 @@ func (s *UpdateService) extractBinary(archivePath, destPath string) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+
+	if strings.HasSuffix(strings.ToLower(archivePath), ".zip") {
+		_ = f.Close()
+		return extractBinaryFromZip(archivePath, destPath)
+	}
 
 	var reader io.Reader = f
 
@@ -651,6 +750,49 @@ func (s *UpdateService) extractBinary(archivePath, destPath string) error {
 	return out.Close()
 }
 
+// extractBinaryFromZip extracts the gateway binary from a Windows release zip.
+func extractBinaryFromZip(archivePath, destPath string) error {
+	const maxBinarySize = 500 * 1024 * 1024
+	zr, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = zr.Close() }()
+
+	for _, entry := range zr.File {
+		// SECURITY: Prevent Zip Slip / Path Traversal attack
+		if strings.Contains(entry.Name, "..") {
+			return fmt.Errorf("path traversal attempt detected: %s", entry.Name)
+		}
+		if !entry.Mode().IsRegular() {
+			continue
+		}
+		baseName := filepath.Base(filepath.ToSlash(entry.Name))
+		if baseName != "sub2api" && baseName != "sub2api.exe" {
+			continue
+		}
+		if entry.UncompressedSize64 > maxBinarySize {
+			return fmt.Errorf("binary too large: %d bytes (max %d)", entry.UncompressedSize64, maxBinarySize)
+		}
+		rc, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.Create(destPath)
+		if err != nil {
+			_ = rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, io.LimitReader(rc, maxBinarySize))
+		_ = rc.Close()
+		if closeErr := out.Close(); copyErr == nil {
+			copyErr = closeErr
+		}
+		return copyErr
+	}
+	return fmt.Errorf("binary not found in archive")
+}
+
 func (s *UpdateService) getFromCache(ctx context.Context) (*UpdateInfo, error) {
 	data, err := s.cache.GetUpdateInfo(ctx)
 	if err != nil {
@@ -701,9 +843,16 @@ func (s *UpdateService) saveToCache(ctx context.Context, info *UpdateInfo) {
 }
 
 func (s *UpdateService) emptyUpdateInfo() *UpdateInfo {
+	deployMode := s.deployEnv.Mode
+	if deployMode == "" {
+		deployMode = sysutil.DeployModeBinary
+	}
 	info := &UpdateInfo{
-		Cached:    false,
-		BuildType: s.buildType,
+		Cached:        false,
+		BuildType:     s.buildType,
+		DeployMode:    deployMode,
+		CanSelfUpdate: s.buildType == "release" && !s.deployEnv.InContainer(),
+		DockerImage:   customDockerImage,
 		Custom: UpdateChannelInfo{
 			CurrentVersion: s.currentVersion,
 			LatestVersion:  s.currentVersion,
@@ -725,7 +874,9 @@ func parseCustomTag(tag string) (string, bool) {
 		return "", false
 	}
 	version := strings.TrimPrefix(tag, customTagPrefix)
-	if strings.Count(version, ".") != 3 {
+	// Strict: four numeric segments only. Suffixed tags such as custom-v0.2.26.1-rc1
+	// are pre-releases even when the GitHub prerelease flag was left unset.
+	if !customVersionPattern.MatchString(version) {
 		return "", false
 	}
 	_, ok := parseNumericVersion(version, 4)

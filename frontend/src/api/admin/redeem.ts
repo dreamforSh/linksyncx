@@ -11,6 +11,16 @@ import type {
   RedeemCodeType,
   PaginatedResponse
 } from '@/types'
+import type { BonusScopeType } from '@/types/bonusBalance'
+
+/** 渠道赠送余额兑换码（type = bonus_balance）的专用参数 */
+export interface GenerateBonusRedeemOptions {
+  scope_type: BonusScopeType
+  scope_id?: number
+  platform?: string
+  /** 赠送余额有效天数，0 表示永不过期 */
+  validity_days: number
+}
 
 /**
  * List all redeem codes with pagination
@@ -62,6 +72,7 @@ export async function getById(id: number): Promise<RedeemCode> {
  * @param groupId - Group ID (required for subscription type)
  * @param validityDays - Validity days (for subscription type)
  * @param expiresInDays - Days before the code itself expires
+ * @param bonus - Scope + validity for bonus_balance codes
  * @returns Array of generated redeem codes
  */
 export async function generate(
@@ -70,7 +81,8 @@ export async function generate(
   value: number,
   groupId?: number | null,
   validityDays?: number,
-  expiresInDays?: number | null
+  expiresInDays?: number | null,
+  bonus?: GenerateBonusRedeemOptions
 ): Promise<RedeemCode[]> {
   const payload: GenerateRedeemCodesRequest = {
     count,
@@ -84,6 +96,16 @@ export async function generate(
     if (validityDays && validityDays > 0) {
       payload.validity_days = validityDays
     }
+  }
+  // 渠道赠送余额专用字段：范围 + 赠送余额有效天数（0 = 永不过期）
+  if (type === 'bonus_balance' && bonus) {
+    payload.bonus_scope_type = bonus.scope_type
+    if (bonus.scope_type === 'platform') {
+      payload.bonus_platform = bonus.platform
+    } else {
+      payload.bonus_scope_id = bonus.scope_id
+    }
+    payload.validity_days = Math.max(0, Math.floor(bonus.validity_days || 0))
   }
   if (expiresInDays && expiresInDays > 0) {
     payload.expires_in_days = expiresInDays

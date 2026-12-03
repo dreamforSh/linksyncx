@@ -330,6 +330,12 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		users.GET("/:id/api-keys", h.Admin.User.GetUserAPIKeys)
 		users.GET("/:id/usage", h.Admin.User.GetUserUsage)
 		users.GET("/:id/balance-history", h.Admin.User.GetBalanceHistory)
+		if h.Admin.BonusBalance != nil {
+			users.GET("/:id/bonus-balances", h.Admin.BonusBalance.Overview)
+			users.POST("/:id/bonus-balances", h.Admin.BonusBalance.Grant)
+			users.GET("/:id/bonus-balances/logs", h.Admin.BonusBalance.Logs)
+			users.POST("/:id/bonus-balances/:bonus_id/revoke", h.Admin.BonusBalance.Revoke)
+		}
 		users.POST("/:id/replace-group", h.Admin.User.ReplaceGroup)
 		users.GET("/:id/rpm-status", h.Admin.User.GetUserRPMStatus)
 		users.POST("/batch-concurrency", h.Admin.User.BatchUpdateConcurrency)

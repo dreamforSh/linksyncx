@@ -4,12 +4,18 @@
     <!-- Balance -->
     <StatTile
       v-if="!isSimple"
-      :label="t('dashboard.balance')"
+      :label="bonusTotal > 0 ? t('bonusBalance.generalBalance') : t('dashboard.balance')"
       icon="creditCard"
       :value="formatUSD(balance)"
       :loading="loading"
     >
-      {{ t('common.available') }}
+      <template #value><AnimatedNumber :value="balance" :format="formatUSD" /></template>
+      <template v-if="bonusTotal > 0">
+        <span class="font-medium text-amber-600 dark:text-amber-400" data-testid="dashboard-bonus-total">
+          + {{ t('bonusBalance.bonusBalance') }} {{ formatUSD(bonusTotal) }}
+        </span>
+      </template>
+      <template v-else>{{ t('common.available') }}</template>
       <template v-if="balanceAction" #badge>
         <router-link
           :to="balanceAction.to"
@@ -30,6 +36,7 @@
       :trend="requestsTrend"
       :trend-label="t('admin.dashboard.kpi.trendHint')"
     >
+      <template v-if="stats" #value><AnimatedNumber :value="stats.today_requests || 0" :format="formatCount" /></template>
       <template v-if="stats">{{ t('admin.dashboard.kpi.cumulative', { value: formatNumber(stats.total_requests || 0) }) }}</template>
     </StatTile>
 
@@ -42,6 +49,7 @@
       :trend="costTrend"
       :trend-label="t('admin.dashboard.kpi.trendHint')"
     >
+      <template v-if="stats" #value><AnimatedNumber :value="stats.today_actual_cost || 0" :format="formatUSD" /></template>
       <template v-if="stats">
         {{ t('admin.dashboard.kpi.standardCost') }}
         <span class="tabular-nums text-gray-700 dark:text-gray-300">{{ formatUSD(stats.today_cost || 0) }}</span>
@@ -60,6 +68,7 @@
       :trend="tokensTrend"
       :trend-label="t('admin.dashboard.kpi.trendHint')"
     >
+      <template v-if="stats" #value><AnimatedNumber :value="stats.today_tokens || 0" :format="formatCompact" /></template>
       <template v-if="stats">
         {{ t('admin.dashboard.kpi.tokensBreakdown', {
           input: formatCompact(stats.today_input_tokens || 0),
@@ -243,6 +252,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import StatTile from '@/components/common/StatTile.vue'
+import AnimatedNumber from '@/components/common/AnimatedNumber.vue'
 import { formatCompact, formatDurationMs, formatUSD } from '@/components/charts/chartTheme'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { GroupPlatform, PlatformQuotaItem, TrendDataPoint } from '@/types'
@@ -269,12 +279,15 @@ const props = withDefaults(
     loading?: boolean
     /** 余额卡右上角的入口（如“充值”），由页面按站点功能开关决定 */
     balanceAction?: { to: string; label: string } | null
+    /** 当前可用的渠道赠送余额合计；>0 时余额卡改称「通用余额」并附注赠送余额 */
+    bonusTotal?: number
   }>(),
   {
     platformQuotas: null,
     trend: () => [],
     loading: false,
-    balanceAction: null
+    balanceAction: null,
+    bonusTotal: 0
   }
 )
 const { t } = useI18n()
@@ -426,4 +439,6 @@ function formatResetTime(iso: string | null | undefined): string {
 }
 
 const formatNumber = (n: number) => n.toLocaleString()
+// AnimatedNumber 过渡途中是小数，计数类取整后再格式化
+const formatCount = (n: number) => Math.round(n).toLocaleString()
 </script>

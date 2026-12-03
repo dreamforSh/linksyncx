@@ -240,6 +240,13 @@
                 </div>
               </div>
             </div>
+            <div v-if="bonusPaid(row) > 0" class="mt-0.5">
+              <span
+                data-testid="bonus-cost-badge"
+                :title="bonusBreakdown(row)"
+                class="inline-flex cursor-help items-center rounded px-1 py-px text-[10px] font-semibold leading-tight bg-sky-100 text-sky-700 ring-1 ring-inset ring-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-500/30"
+              >{{ t('bonusBalance.paidByBonus') }} ${{ bonusPaid(row).toFixed(6) }}</span>
+            </div>
             <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
@@ -560,6 +567,9 @@
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
             <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
+          <div v-if="tooltipData && bonusPaid(tooltipData) > 0" class="text-right text-[11px] text-sky-300" data-testid="bonus-cost-breakdown">
+            {{ bonusBreakdown(tooltipData, 8) }}
+          </div>
           <!-- Account billing (separated from user billing) -->
           <template v-if="showAccountBilling">
             <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
@@ -625,6 +635,11 @@ import {
   hasImageInputCost,
 } from '@/utils/imageUsage'
 
+/** actual_cost 中由渠道赠送余额支付的部分（无 bonus_cost 字段视为 0） */
+function bonusPaid(row: { actual_cost?: number | null; bonus_cost?: number | null }): number {
+  return splitUsageCost(row.actual_cost ?? 0, row.bonus_cost).bonus
+}
+
 /** Compute the account-billed cost for display: (account_stats_cost ?? total_cost) * rate_multiplier */
 function accountBilled(row: { total_cost?: number | null; account_stats_cost?: number | null; account_rate_multiplier?: number | null }): number {
   const base = row.account_stats_cost != null ? row.account_stats_cost : (row.total_cost ?? 0)
@@ -640,6 +655,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 import type { AdminUsageLog } from '@/types'
 import type { Column } from '@/components/common/types'
+import { splitUsageCost } from '@/utils/bonusBalance'
 
 interface Props {
   data: AdminUsageLog[]
@@ -670,6 +686,15 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+
+/** 「赠送余额 $x + 通用余额 $y」，金额沿用费用列的定点格式 */
+const bonusBreakdown = (row: { actual_cost?: number | null; bonus_cost?: number | null }, digits = 6) => {
+  const { bonus, general } = splitUsageCost(row.actual_cost ?? 0, row.bonus_cost)
+  return t('bonusBalance.costBreakdown', {
+    bonus: `$${bonus.toFixed(digits)}`,
+    general: `$${general.toFixed(digits)}`
+  })
+}
 const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint

@@ -46,6 +46,7 @@ type AdminHandlers struct {
 	Affiliate              *admin.AffiliateHandler
 	Compliance             *admin.ComplianceHandler
 	AuditLog               *admin.AuditLogHandler
+	BonusBalance           *admin.BonusBalanceHandler
 }
 
 // Handlers contains all HTTP handlers
@@ -74,6 +75,7 @@ type Handlers struct {
 	AsyncImage       *AsyncImageHandler
 	BatchImage       *BatchImageHandler
 	MCP              *MCPHandler
+	BonusBalance     *BonusBalanceHandler
 }
 
 // BuildInfo contains build-time information

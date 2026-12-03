@@ -21,6 +21,14 @@ type PromoCode struct {
 	Code string `json:"code,omitempty"`
 	// 赠送余额金额
 	BonusAmount float64 `json:"bonus_amount,omitempty"`
+	// 赠送范围：空=通用余额，channel/group/platform=渠道专用赠送余额
+	BonusScopeType *string `json:"bonus_scope_type,omitempty"`
+	// 赠送范围 ID（渠道或分组）
+	BonusScopeID *int64 `json:"bonus_scope_id,omitempty"`
+	// 赠送范围平台
+	BonusPlatform *string `json:"bonus_platform,omitempty"`
+	// 赠送余额有效天数，0 表示不过期
+	BonusValidityDays int `json:"bonus_validity_days,omitempty"`
 	// 最大使用次数，0表示无限制
 	MaxUses int `json:"max_uses,omitempty"`
 	// 已使用次数
@@ -66,9 +74,9 @@ func (*PromoCode) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case promocode.FieldBonusAmount:
 			values[i] = new(sql.NullFloat64)
-		case promocode.FieldID, promocode.FieldMaxUses, promocode.FieldUsedCount:
+		case promocode.FieldID, promocode.FieldBonusScopeID, promocode.FieldBonusValidityDays, promocode.FieldMaxUses, promocode.FieldUsedCount:
 			values[i] = new(sql.NullInt64)
-		case promocode.FieldCode, promocode.FieldStatus, promocode.FieldNotes:
+		case promocode.FieldCode, promocode.FieldBonusScopeType, promocode.FieldBonusPlatform, promocode.FieldStatus, promocode.FieldNotes:
 			values[i] = new(sql.NullString)
 		case promocode.FieldExpiresAt, promocode.FieldCreatedAt, promocode.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -104,6 +112,33 @@ func (_m *PromoCode) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field bonus_amount", values[i])
 			} else if value.Valid {
 				_m.BonusAmount = value.Float64
+			}
+		case promocode.FieldBonusScopeType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_scope_type", values[i])
+			} else if value.Valid {
+				_m.BonusScopeType = new(string)
+				*_m.BonusScopeType = value.String
+			}
+		case promocode.FieldBonusScopeID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_scope_id", values[i])
+			} else if value.Valid {
+				_m.BonusScopeID = new(int64)
+				*_m.BonusScopeID = value.Int64
+			}
+		case promocode.FieldBonusPlatform:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_platform", values[i])
+			} else if value.Valid {
+				_m.BonusPlatform = new(string)
+				*_m.BonusPlatform = value.String
+			}
+		case promocode.FieldBonusValidityDays:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_validity_days", values[i])
+			} else if value.Valid {
+				_m.BonusValidityDays = int(value.Int64)
 			}
 		case promocode.FieldMaxUses:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -195,6 +230,24 @@ func (_m *PromoCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("bonus_amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.BonusAmount))
+	builder.WriteString(", ")
+	if v := _m.BonusScopeType; v != nil {
+		builder.WriteString("bonus_scope_type=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.BonusScopeID; v != nil {
+		builder.WriteString("bonus_scope_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.BonusPlatform; v != nil {
+		builder.WriteString("bonus_platform=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("bonus_validity_days=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BonusValidityDays))
 	builder.WriteString(", ")
 	builder.WriteString("max_uses=")
 	builder.WriteString(fmt.Sprintf("%v", _m.MaxUses))

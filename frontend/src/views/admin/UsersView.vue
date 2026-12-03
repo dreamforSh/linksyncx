@@ -502,6 +502,17 @@
                 ${{ value.toFixed(2) }}
               </button>
               <button
+                v-if="row.bonus_balance && row.bonus_balance > 0"
+                type="button"
+                class="inline-flex h-6 items-center gap-0.5 rounded-md bg-amber-50 px-1.5 text-xs font-medium tabular-nums text-amber-700 transition-colors hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20"
+                :title="t('bonusBalance.bonusTotal')"
+                data-testid="user-bonus-badge"
+                @click.stop="handleBonusBalance(row)"
+              >
+                <Icon name="gift" size="xs" class="h-3 w-3" :stroke-width="2" />
+                ${{ row.bonus_balance.toFixed(2) }}
+              </button>
+              <button
                 type="button"
                 @click.stop="handleDeposit(row)"
                 class="inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
@@ -789,6 +800,12 @@
               {{ t('admin.users.platformQuota.menuItem') }}
             </button>
 
+            <!-- Channel bonus balance -->
+            <button type="button" role="menuitem" class="menu-item" data-testid="user-menu-bonus-balance" @click="handleBonusBalance(user); closeActionMenu()">
+              <Icon name="gift" size="sm" class="menu-item-icon" :stroke-width="2" />
+              {{ t('bonusBalance.admin.menuItem') }}
+            </button>
+
             <!-- Balance History -->
             <button type="button" role="menuitem" class="menu-item" @click="handleBalanceHistory(user); closeActionMenu()">
               <Icon name="dollar" size="sm" class="menu-item-icon" :stroke-width="2" />
@@ -841,6 +858,7 @@
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
+    <UserBonusBalanceModal :show="showBonusBalanceModal" :user="bonusBalanceUser" @close="closeBonusBalanceModal" @changed="loadUsers" />
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
@@ -889,6 +907,7 @@ import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import UserBonusBalanceModal from '@/components/admin/bonus/UserBonusBalanceModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
@@ -1678,6 +1697,16 @@ const balanceUser = ref<AdminUser | null>(null)
 const balanceOperation = ref<'add' | 'subtract'>('add')
 
 // Balance History modal state
+const showBonusBalanceModal = ref(false)
+const bonusBalanceUser = ref<AdminUser | null>(null)
+const handleBonusBalance = (user: AdminUser) => {
+  bonusBalanceUser.value = user
+  showBonusBalanceModal.value = true
+}
+const closeBonusBalanceModal = () => {
+  showBonusBalanceModal.value = false
+  bonusBalanceUser.value = null
+}
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
 

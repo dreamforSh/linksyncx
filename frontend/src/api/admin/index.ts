@@ -11,6 +11,7 @@ import proxiesAPI from './proxies'
 import clashAPI from './clash'
 import redeemAPI from './redeem'
 import promoAPI from './promo'
+import bonusBalancesAPI from './bonusBalances'
 import announcementsAPI from './announcements'
 import settingsAPI from './settings'
 import systemAPI from './system'
@@ -51,6 +52,7 @@ export const adminAPI = {
   clash: clashAPI,
   redeem: redeemAPI,
   promo: promoAPI,
+  bonusBalances: bonusBalancesAPI,
   announcements: announcementsAPI,
   settings: settingsAPI,
   system: systemAPI,

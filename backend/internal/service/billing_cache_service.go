@@ -127,6 +127,44 @@ type BillingCacheService struct {
 	cacheWriteDropFullLastLog   int64
 	cacheWriteDropClosedCount   uint64
 	cacheWriteDropClosedLastLog int64
+
+	// bonus 渠道赠送余额查询（启动时由 BonusBalanceService 注入；未注入时只看通用余额）。
+	bonus atomic.Pointer[bonusEligibilityHolder]
+}
+
+type bonusEligibilityHolder struct {
+	BonusBalanceEligibility
+}
+
+// SetBonusBalanceEligibility 注入赠送余额查询能力。
+func (s *BillingCacheService) SetBonusBalanceEligibility(b BonusBalanceEligibility) {
+	if s == nil {
+		return
+	}
+	if b == nil {
+		s.bonus.Store(nil)
+		return
+	}
+	s.bonus.Store(&bonusEligibilityHolder{b})
+}
+
+func (s *BillingCacheService) bonusEligibility() BonusBalanceEligibility {
+	if s == nil {
+		return nil
+	}
+	if h := s.bonus.Load(); h != nil {
+		return h.BonusBalanceEligibility
+	}
+	return nil
+}
+
+// applicableBonus 返回本次请求可用的赠送余额；未注入或读取失败时返回错误交给调用方决定。
+func (s *BillingCacheService) applicableBonus(ctx context.Context, userID int64, group *Group, platform string) (float64, error) {
+	b := s.bonusEligibility()
+	if b == nil {
+		return 0, nil
+	}
+	return b.ApplicableBonusBalance(ctx, userID, group, platform)
 }
 
 // NewBillingCacheService 创建计费缓存服务
@@ -765,7 +803,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 			return err
 		}
 	} else if !managedSubscription {
-		if err := s.checkBalanceEligibility(ctx, user.ID); err != nil {
+		if err := s.checkBalanceEligibility(ctx, user.ID, group, platform); err != nil {
 			return err
 		}
 	}
@@ -813,7 +851,13 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 			return nil, ErrBillingServiceUnavailable.WithCause(err)
 		}
 		if balance < amount {
-			return nil, ErrInsufficientBalance
+			bonus, bonusErr := s.applicableBonus(ctx, user.ID, group, PlatformFromGroup(group))
+			if bonusErr != nil {
+				return nil, ErrBillingServiceUnavailable.WithCause(bonusErr)
+			}
+			if math.Max(balance, 0)+bonus < amount {
+				return nil, ErrInsufficientBalance
+			}
 		}
 	}
 	res, err := s.reserveInflight(ctx, user, group, subscription, amount, false, false)
@@ -1023,8 +1067,10 @@ func (s *BillingCacheService) balanceBelowEligibilityThreshold(balance float64) 
 	return minimumReserve > 0 && balance < minimumReserve
 }
 
-// checkBalanceEligibility 检查余额模式资格
-func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userID int64) error {
+// checkBalanceEligibility 检查余额模式资格。
+// 通用余额足够时直接放行（不读赠送余额）；不足时把本次请求范围内可用的赠送余额一并计入：
+// 通用余额为负（透支）时只计 0，因为扣费先扣赠送余额，透支不会挤占赠送余额。
+func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userID int64, group *Group, platform string) error {
 	balance, err := s.GetUserBalance(ctx, userID)
 	if err != nil {
 		if s.circuitBreaker != nil {
@@ -1038,7 +1084,14 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userI
 	}
 
 	if s.balanceBelowEligibilityThreshold(balance) {
-		return ErrInsufficientBalance
+		bonus, bonusErr := s.applicableBonus(ctx, userID, group, platform)
+		if bonusErr != nil {
+			logger.LegacyPrintf("service.billing_cache", "ALERT: bonus balance check failed for user %d: %v", userID, bonusErr)
+			return ErrBillingServiceUnavailable.WithCause(bonusErr)
+		}
+		if bonus <= 0 || s.balanceBelowEligibilityThreshold(math.Max(balance, 0)+bonus) {
+			return ErrInsufficientBalance
+		}
 	}
 
 	return nil
