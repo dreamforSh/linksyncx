@@ -1103,6 +1103,10 @@ func marshalWrappedV1InternalRequest(projectID, model, clientProfile string, req
 			m["labels"] = identity.Labels
 		}
 	}
+	if m, ok := request.(map[string]any); ok && m != nil {
+		// map 经 json.Marshal 会按字母序输出，改为按实抓顺序流式编码 request 内层字段。
+		return marshalWrappedV1InternalRequestMap(projectID, identity.RequestID, model, m)
+	}
 	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub、agy 1.5.23 实抓一致。
 	wrapped := struct {
 		Project     string `json:"project"`
