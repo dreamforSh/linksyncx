@@ -4,6 +4,7 @@ package antigravity
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,8 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/net/http2"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpwire"
@@ -405,13 +404,11 @@ func buildPooledStandardTransport(parsedProxy *url.URL) (*http.Transport, error)
 		MaxIdleConns:        clientMaxIdleConns,
 		MaxIdleConnsPerHost: clientMaxIdleConnsPerHost,
 		IdleConnTimeout:     clientIdleConnTimeout,
-		// 与真实客户端一致，直连与走代理均协商 HTTP/2 并开启死连接主动 PING 探测。
-		ForceAttemptHTTP2: true,
-	}
-	//nolint:staticcheck // Keep HTTP/2 keepalive PING configuration compatible with existing x/net upstream clients.
-	if h2, err := http2.ConfigureTransports(transport); err == nil && h2 != nil {
-		h2.ReadIdleTimeout = clientHTTP2ReadIdleTimeout
-		h2.PingTimeout = clientHTTP2PingTimeout
+		// 与 2.37.0 Hub language server 实抓一致：控制面请求只协商 HTTP/1.1（ALPN 仅 http/1.1）。
+		// 显式声明 ALPN http/1.1：关闭 h2 后 Go 默认不发 ALPN 扩展，而官方客户端会发 ["http/1.1"]。
+		ForceAttemptHTTP2: false,
+		TLSNextProto:      make(map[string]func(string, *tls.Conn) http.RoundTripper),
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}},
 	}
 	if parsedProxy == nil {
 		transport.Proxy = http.ProxyFromEnvironment
@@ -911,6 +908,8 @@ type ModelQuotaInfo struct {
 
 // ModelInfo 模型信息
 type ModelInfo struct {
+	// Model 是官方客户端内部的模型占位枚举（如 MODEL_PLACEHOLDER_M18），生成请求的 labels.model_enum 使用它。
+	Model              string          `json:"model,omitempty"`
 	QuotaInfo          *ModelQuotaInfo `json:"quotaInfo,omitempty"`
 	DisplayName        string          `json:"displayName,omitempty"`
 	SupportsImages     *bool           `json:"supportsImages,omitempty"`
@@ -1073,6 +1072,8 @@ func (c *Client) fetchAvailableModels(
 			}
 			return nil, nil, fmt.Errorf("响应解析失败: %w", err)
 		}
+		// 记录模型占位枚举（model 字段，如 MODEL_PLACEHOLDER_M18），生成请求的 labels.model_enum 取自这里。
+		RecordModelEnums(&modelsResp)
 
 		// 解析原始 JSON 为 map
 		var rawResp map[string]any

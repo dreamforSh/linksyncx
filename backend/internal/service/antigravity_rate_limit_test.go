@@ -205,7 +205,7 @@ func TestAntigravityRetryLoop_InjectsHTTP2UpstreamProfile(t *testing.T) {
 	if result.resp != nil {
 		defer func() { _ = result.resp.Body.Close() }()
 	}
-	require.Equal(t, HTTPUpstreamProfileLongStream, upstream.profile)
+	require.Equal(t, HTTPUpstreamProfileAntigravity, upstream.profile)
 }
 
 // TestHandleUpstreamError_429_ModelRateLimit 测试 429 模型限流场景

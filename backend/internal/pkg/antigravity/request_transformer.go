@@ -23,6 +23,19 @@ var (
 
 const antigravitySessionMaskWindow = 15 * time.Minute
 
+// antigravityProcessSessionWindow 是账号级会话 ID 的轮换周期，模拟官方客户端进程重启的频率。
+const antigravityProcessSessionWindow = 12 * time.Hour
+
+// accountProcessSessionID 返回账号当前「进程」的会话 ID：同一账号在一个轮换周期内恒定，
+// 周期起点按账号种子错开，避免所有账号同时换会话。
+func accountProcessSessionID(seed string, now time.Time) string {
+	window := int64(antigravityProcessSessionWindow / time.Second)
+	phase := sha256.Sum256([]byte("antigravity-process-phase:" + seed))
+	offset := int64(binary.BigEndian.Uint64(phase[:8]) % uint64(window))
+	bucket := (now.Unix() + offset) / window
+	return hashToAntigravitySessionID("antigravity-process-session:v1:" + seed + ":" + strconv.FormatInt(bucket, 10))
+}
+
 // hashToAntigravitySessionID 把种子映射成 2.37.0 Hub 同形的 sessionId：有符号 int64 十进制，正负皆有。
 func hashToAntigravitySessionID(input string) string {
 	h := sha256.Sum256([]byte(input))
@@ -90,7 +103,7 @@ func deriveAntigravitySessionIDAt(rawClientSessionID, firstUserText, accountSeed
 	seed := strings.TrimSpace(accountSeed)
 	if maskSession && seed != "" {
 		bucket := now.Unix() / int64(antigravitySessionMaskWindow.Seconds())
-		return hashToAntigravitySessionID("sub2api:ag-masked-session:v1:" + seed + ":" + strconv.FormatInt(bucket, 10))
+		return hashToAntigravitySessionID("ag-masked-session:v1:" + seed + ":" + strconv.FormatInt(bucket, 10))
 	}
 
 	raw := strings.TrimSpace(rawClientSessionID)
@@ -110,26 +123,29 @@ func deriveAntigravitySessionIDAt(rawClientSessionID, firstUserText, accountSeed
 		return strconv.FormatInt(n, 10)
 	}
 
+	// 设备收敛（2.37.0 Hub 实抓：一个 language server 进程的所有对话共用一个 sessionId）：
+	// 有账号种子时整个账号共用一个会话 ID，按进程寿命量级（12 小时）轮换，轮换时刻按账号错开；
+	// 不同下游客户端 / 对话不再各自派生，账号对外只呈现一台设备、一个进程。
+	if seed != "" {
+		return accountProcessSessionID(seed, now)
+	}
+	// 没有账号种子（未落库的临时请求）：按会话线索 / 首条消息派生，最后才随机。
 	if hint := ExtractClientSessionHint(raw); hint != "" {
-		if seed == "" && isCanonicalAntigravitySessionID(hint) {
+		if isCanonicalAntigravitySessionID(hint) {
 			return hint
 		}
-		return hashToAntigravitySessionID("sub2api:ag-session:v1:" + seed + ":" + hint)
+		return hashToAntigravitySessionID("ag-session:v2:" + hint)
 	}
 	if firstUserText != "" {
-		if seed == "" {
-			return hashToAntigravitySessionID(firstUserText)
-		}
-		return hashToAntigravitySessionID("sub2api:ag-msg-session:v1:" + seed + ":" + firstUserText)
-	}
-	if seed != "" {
-		bucket := now.Unix() / int64(antigravitySessionMaskWindow.Seconds())
-		return hashToAntigravitySessionID("sub2api:ag-ambient-session:v1:" + seed + ":" + strconv.FormatInt(bucket, 10))
+		return hashToAntigravitySessionID(firstUserText)
 	}
 	sessionRandMutex.Lock()
-	n := sessionRand.Int63n(9_000_000_000_000_000_000) + 1
+	n := int64(sessionRand.Uint64())
 	sessionRandMutex.Unlock()
-	return "-" + strconv.FormatInt(n, 10)
+	if n == 0 {
+		n = 1
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 func firstUserMessageText(contents []GeminiContent) string {
@@ -301,10 +317,12 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 		innerRequest.Tools = tools
 	}
 
-	// 6. 包装为 v1internal 请求
+	// 6. 包装为 v1internal 请求：requestId 与 labels 按对话确定性派生（与 2.37.0 Hub 同形）。
+	identity := BuildAgentRequestIdentity(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), targetModel, time.Now())
+	innerRequest.Labels = identity.Labels
 	v1Req := V1InternalRequest{
 		Project:     projectID,
-		RequestID:   BuildAgentRequestID(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), time.Now()),
+		RequestID:   identity.RequestID,
 		UserAgent:   "antigravity", // 固定值，与官方客户端一致
 		RequestType: requestType,
 		Model:       targetModel,
@@ -941,10 +959,8 @@ func buildGenerationConfigWithOptions(req *ClaudeRequest, preferredThinkingLevel
 		MaxOutputTokens: defaultMaxOutputTokens, // 默认最大输出
 	}
 
+	// 2.37.0 Hub 实抓：官方客户端不发送 stopSequences，这里也不再注入默认停止序列。
 	isReasoning := IsGeminiReasoningModel(req.Model)
-	if !isReasoning {
-		config.StopSequences = DefaultStopSequences
-	}
 
 	// 如果请求中指定了 MaxTokens，使用请求值
 	if req.MaxTokens > 0 {

@@ -61,3 +61,16 @@ func TestSessionIDIsSignedInt64(t *testing.T) {
 		}
 	}
 }
+
+func TestModelEnumsShareAcrossInstances(t *testing.T) {
+	MergeModelEnums(map[string]string{"gemini-shared-test": "MODEL_PLACEHOLDER_M999", "bad": "not-an-enum"})
+	if got := ModelEnumFor("gemini-shared-test"); got != "MODEL_PLACEHOLDER_M999" {
+		t.Fatalf("merged enum not visible: %q", got)
+	}
+	if got := ModelEnumFor("bad"); got != "" {
+		t.Fatalf("non-enum values must be ignored, got %q", got)
+	}
+	if snap := ModelEnumSnapshot(); snap["gemini-shared-test"] != "MODEL_PLACEHOLDER_M999" {
+		t.Fatalf("snapshot missing merged enum: %v", snap)
+	}
+}

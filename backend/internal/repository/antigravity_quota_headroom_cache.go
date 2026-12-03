@@ -56,3 +56,24 @@ func (c *antigravityQuotaHeadroomCache) GetAntigravityQuotaHeadroom(ctx context.
 	}
 	return out, nil
 }
+
+// antigravityModelEnumsKey 保存模型占位枚举表（全局一份）。
+const antigravityModelEnumsKey = "antigravity:model_enums"
+
+func (c *antigravityQuotaHeadroomCache) SetAntigravityModelEnums(ctx context.Context, payload []byte, ttl time.Duration) error {
+	if c == nil || c.rdb == nil {
+		return nil
+	}
+	return c.rdb.Set(ctx, antigravityModelEnumsKey, payload, ttl).Err()
+}
+
+func (c *antigravityQuotaHeadroomCache) GetAntigravityModelEnums(ctx context.Context) ([]byte, error) {
+	if c == nil || c.rdb == nil {
+		return nil, nil
+	}
+	raw, err := c.rdb.Get(ctx, antigravityModelEnumsKey).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	return raw, err
+}

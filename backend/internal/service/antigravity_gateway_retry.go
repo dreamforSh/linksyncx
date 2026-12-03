@@ -582,7 +582,7 @@ func (s *AntigravityGatewayService) antigravityRetryLoop(p antigravityRetryLoopP
 	// 真实 Antigravity 客户端（Electron/Node、Go LS 的默认 HTTP 栈）均协商 HTTP/2，
 	// 转发路径显式走 long_stream_h2，避免 HTTP/1.1 成为可指纹差异；
 	// 若账号显式启用 TLS 指纹伪装，则自动解析并注入账号绑定的 uTLS Profile。
-	p.ctx = WithHTTPUpstreamProfile(p.ctx, HTTPUpstreamProfileLongStream)
+	p.ctx = WithHTTPUpstreamProfile(p.ctx, HTTPUpstreamProfileAntigravity)
 	if p.tlsProfile == nil && p.account != nil {
 		p.tlsProfile = s.resolveTLSProfile(p.account)
 	}

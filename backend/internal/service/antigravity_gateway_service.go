@@ -251,11 +251,9 @@ func resolveAntigravityAccountTLSProfile(svc *TLSFingerprintProfileService, acco
 	if account == nil || !account.IsTLSFingerprintEnabled() {
 		return nil
 	}
-	profile := svc.ResolveTLSProfile(account)
-	if account.IsAntigravityOAuthOrSetupToken() {
-		return tlsfingerprint.WithDefaultHTTP2ALPN(profile)
-	}
-	return profile
+	// 2.37.0 Hub 实抓：官方 language server 的 ClientHello 只报 http/1.1，不再给 OAuth 账号强加 h2 ALPN；
+	// 模板显式配置的 ALPNProtocols 仍原样生效。
+	return svc.ResolveTLSProfile(account)
 }
 
 func (s *AntigravityGatewayService) resolveTLSProfile(account *Account) *tlsfingerprint.Profile {
@@ -1097,6 +1095,12 @@ func marshalWrappedV1InternalRequest(projectID, model string, request any) ([]by
 	if projectID == "" {
 		return nil, errAntigravityProjectIDRequired
 	}
+	identity := antigravityAgentIdentityForPayload(request, model)
+	if m, ok := request.(map[string]any); ok && identity.Labels != nil {
+		if _, exists := m["labels"]; !exists {
+			m["labels"] = identity.Labels
+		}
+	}
 	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致。
 	wrapped := struct {
 		Project     string `json:"project"`
@@ -1107,7 +1111,7 @@ func marshalWrappedV1InternalRequest(projectID, model string, request any) ([]by
 		RequestType string `json:"requestType"`
 	}{
 		Project:     projectID,
-		RequestID:   antigravityAgentRequestIDForPayload(request),
+		RequestID:   identity.RequestID,
 		Request:     request,
 		Model:       model,
 		UserAgent:   "antigravity", // 固定值，与官方客户端一致
@@ -1135,16 +1139,16 @@ func (s *AntigravityGatewayService) unwrapV1InternalResponse(body []byte) ([]byt
 	return body, nil
 }
 
-// antigravityAgentRequestIDForPayload 为原生 Gemini 请求构造官方同形的 requestId：
-// 对话键取 sessionId + 首条用户消息，步号取用户消息条数（见 antigravity.BuildAgentRequestID）。
-func antigravityAgentRequestIDForPayload(request any) string {
+// antigravityAgentIdentityForPayload 为原生 Gemini 请求构造官方同形的 requestId 与 labels：
+// 对话键取 sessionId + 首条用户消息，步号取用户消息条数（见 antigravity.BuildAgentRequestIdentity）。
+func antigravityAgentIdentityForPayload(request any, model string) antigravity.AgentRequestIdentity {
 	key, turns := "", 1
 	if m, ok := request.(map[string]any); ok {
 		sessionID, _ := m["sessionId"].(string)
 		key = sessionID + "\x00" + extractFirstGeminiUserText(m)
 		turns = countGeminiUserContents(m)
 	}
-	return antigravity.BuildAgentRequestID(key, turns, time.Now())
+	return antigravity.BuildAgentRequestIdentity(key, turns, model, time.Now())
 }
 
 func countGeminiUserContents(request map[string]any) int {

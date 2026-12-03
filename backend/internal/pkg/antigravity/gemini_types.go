@@ -14,14 +14,17 @@ type V1InternalRequest struct {
 }
 
 // GeminiRequest Gemini 请求内容
+// 字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致：contents, systemInstruction, tools, labels,
+// generationConfig, sessionId（toolConfig / safetySettings 是网关额外字段，放在最后）。
 type GeminiRequest struct {
 	Contents          []GeminiContent         `json:"contents"`
 	SystemInstruction *GeminiContent          `json:"systemInstruction,omitempty"`
-	GenerationConfig  *GeminiGenerationConfig `json:"generationConfig,omitempty"`
 	Tools             []GeminiToolDeclaration `json:"tools,omitempty"`
+	Labels            map[string]string       `json:"labels,omitempty"`
+	GenerationConfig  *GeminiGenerationConfig `json:"generationConfig,omitempty"`
+	SessionID         string                  `json:"sessionId,omitempty"`
 	ToolConfig        *GeminiToolConfig       `json:"toolConfig,omitempty"`
 	SafetySettings    []GeminiSafetySetting   `json:"safetySettings,omitempty"`
-	SessionID         string                  `json:"sessionId,omitempty"`
 }
 
 // GeminiContent Gemini 内容
@@ -214,12 +217,4 @@ var DefaultSafetySettings = []GeminiSafetySetting{
 	{Category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", Threshold: "OFF"},
 	{Category: "HARM_CATEGORY_DANGEROUS_CONTENT", Threshold: "OFF"},
 	{Category: "HARM_CATEGORY_CIVIC_INTEGRITY", Threshold: "OFF"},
-}
-
-// DefaultStopSequences 默认停止序列
-var DefaultStopSequences = []string{
-	"<|user|>",
-	"<|endoftext|>",
-	"<|end_of_turn|>",
-	"\n\nHuman:",
 }

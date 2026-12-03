@@ -210,7 +210,7 @@ func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Co
 					if err := antigravityDownstreamError(ctx); err != nil {
 						return nil, err
 					}
-					fallbackCtx := WithHTTPUpstreamProfile(antigravityOutboundContext(ctx), HTTPUpstreamProfileLongStream)
+					fallbackCtx := WithHTTPUpstreamProfile(antigravityOutboundContext(ctx), HTTPUpstreamProfileAntigravity)
 					fallbackReq, err := antigravity.NewAPIRequestWithURL(fallbackCtx, resolveAntigravityForwardBaseURL(account), upstreamAction, accessToken, fallbackWrapped)
 					if err == nil {
 						var fallbackResp *http.Response

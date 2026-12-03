@@ -11,6 +11,9 @@ const (
 	HTTPUpstreamProfileOpenAI     HTTPUpstreamProfile = "openai"
 	HTTPUpstreamProfileGrok       HTTPUpstreamProfile = "grok"
 	HTTPUpstreamProfileLongStream HTTPUpstreamProfile = "long_stream"
+	// HTTPUpstreamProfileAntigravity 是 Antigravity v1internal 转发：默认按 2.37.0 Hub 实抓只协商 HTTP/1.1
+	// （ALPN 仅 http/1.1）；gateway.antigravity_upstream_http2=true 时改走长流 HTTP/2（带 PING 保活）。
+	HTTPUpstreamProfileAntigravity HTTPUpstreamProfile = "antigravity"
 )
 
 type httpUpstreamProfileContextKey struct{}
@@ -38,7 +41,7 @@ func HTTPUpstreamProfileFromContext(ctx context.Context) HTTPUpstreamProfile {
 		return HTTPUpstreamProfileDefault
 	}
 	switch profile {
-	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream:
+	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream, HTTPUpstreamProfileAntigravity:
 		return profile
 	default:
 		return HTTPUpstreamProfileDefault

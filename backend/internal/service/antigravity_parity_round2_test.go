@@ -7,6 +7,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 )
 
 func TestAntigravityEffectiveDeviceProfileDerivesStableDiverseDevices(t *testing.T) {
@@ -189,5 +191,38 @@ func TestAntigravityQuotaRefreshCoolsExhaustedGroupsAndClearsRecovered(t *testin
 func TestAntigravityQuotaRefreshInterval(t *testing.T) {
 	if got := antigravityQuotaRefreshInterval(nil); got != defaultAntigravityQuotaRefresh {
 		t.Fatalf("nil config interval = %v", got)
+	}
+}
+
+func TestFilterOutUnhealthyAntigravityInMixedGroups(t *testing.T) {
+	sick := &Account{ID: 920301, Platform: PlatformAntigravity, Type: AccountTypeOAuth}
+	t.Cleanup(func() { antigravityRuntimeStats.accounts.Delete(sick.ID) })
+	for i := 0; i < 6; i++ {
+		reportAntigravityForwardOutcome(context.Background(), sick, nil, errors.New("upstream 503"))
+	}
+	claude := &Account{ID: 920302, Platform: PlatformAnthropic, Type: AccountTypeOAuth}
+	mixed := []accountWithLoad{{account: sick, loadInfo: &AccountLoadInfo{}}, {account: claude, loadInfo: &AccountLoadInfo{}}}
+	got := filterOutUnhealthyAntigravity(mixed)
+	if len(got) != 1 || got[0].account.ID != claude.ID {
+		t.Fatalf("unhealthy antigravity account should be dropped from a mixed set, got %+v", got)
+	}
+	if only := filterOutUnhealthyAntigravity(mixed[:1]); len(only) != 1 {
+		t.Fatal("a lone candidate must be kept")
+	}
+}
+
+func TestBuildAgentRequestIdentityLabelsNeedKnownEnum(t *testing.T) {
+	antigravity.RecordModelEnums(&antigravity.FetchAvailableModelsResponse{Models: map[string]antigravity.ModelInfo{
+		"claude-sonnet-5-5": {Model: "MODEL_PLACEHOLDER_M535"},
+	}})
+	now := time.UnixMilli(1796271868745)
+	known := antigravity.BuildAgentRequestIdentity("k", 2, "claude-sonnet-5-5", now)
+	if known.Labels["model_enum"] != "MODEL_PLACEHOLDER_M535" || known.Labels["used_claude"] != "true" ||
+		known.Labels["last_step_index"] != "2" || known.Labels["last_execution_id"] == "" ||
+		known.Labels["request_id"] != known.Labels["trajectory_id"]+"-1" {
+		t.Fatalf("unexpected labels: %+v", known.Labels)
+	}
+	if unknown := antigravity.BuildAgentRequestIdentity("k", 1, "never-seen-model", now); unknown.Labels != nil {
+		t.Fatalf("labels must be omitted without a known model enum, got %+v", unknown.Labels)
 	}
 }

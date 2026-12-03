@@ -306,7 +306,7 @@ func TestAntigravityAuditFixes_NilReceiverH2ALPNCompatSessionAndTestRouting(t *t
 	require.NotContains(t, compatSID, "user_")
 	require.NotContains(t, compatSID, "account_")
 
-	// 2.37.0 Hub 实抓：原生 Gemini 请求总是携带 sessionId（有符号 int64），下游会话头只影响派生值。
+	// 2.37.0 Hub 实抓：原生 Gemini 请求总是携带 sessionId（有符号 int64）。
 	bareGeminiMap, err := prepareGeminiRequestPayload([]byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`), oauthAcc, "", false)
 	require.NoError(t, err)
 	bareSID, _ := bareGeminiMap["sessionId"].(string)
@@ -318,7 +318,8 @@ func TestAntigravityAuditFixes_NilReceiverH2ALPNCompatSessionAndTestRouting(t *t
 	hintedSID, _ := hintedGeminiMap["sessionId"].(string)
 	_, convErr = strconv.ParseInt(hintedSID, 10, 64)
 	require.NoError(t, convErr)
-	require.NotEqual(t, bareSID, hintedSID)
+	// 设备收敛：同一账号的所有对话共用一个「进程」会话 ID，下游会话头不再改变它。
+	require.Equal(t, bareSID, hintedSID)
 
 	// 修复 5：AccountTestService 对 Antigravity Upstream 走 /v1/messages 中转测活，且 APIKey Gemini 测活应用 HeaderOverrides
 	testUpstream := &tlsCapturingUpstreamStub{

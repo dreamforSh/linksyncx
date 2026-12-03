@@ -114,7 +114,7 @@ func TestAntigravityAuditModelFallbackSharesLifecycle(t *testing.T) {
 			require.Len(t, upstream.requests, 2)
 			for _, request := range upstream.requests {
 				require.True(t, strings.HasPrefix(request.URL.String(), antigravity.BaseURLs[1]))
-				require.Equal(t, HTTPUpstreamProfileLongStream, HTTPUpstreamProfileFromContext(request.Context()))
+				require.Equal(t, HTTPUpstreamProfileAntigravity, HTTPUpstreamProfileFromContext(request.Context()))
 				_, bounded := request.Context().Deadline()
 				require.True(t, bounded)
 				require.NotNil(t, antigravityLifecycle(request.Context()))

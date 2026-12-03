@@ -778,6 +778,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			candidates = filterByClaudeRateLimitHealth(candidates, now)
 			// 1.6 同优先级里优先额度余量充足的 Antigravity 账号（软偏好，见 antigravity_quota_headroom.go）
 			candidates = filterByAntigravityQuotaHeadroom(candidates, requestedModel, now)
+			// 1.7 剔除持续不健康的 Antigravity 账号（混合分组同样生效，全部不健康时保持原集合）
+			candidates = filterOutUnhealthyAntigravity(candidates)
 			// 2. （可选）use-it-or-lose-it：优先选用会话窗口最早重置的账号
 			if cfg.PreferSoonestReset {
 				candidates = filterBySoonestReset(candidates)

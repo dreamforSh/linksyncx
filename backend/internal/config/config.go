@@ -1286,6 +1286,9 @@ type GatewayConfig struct {
 	// AntigravityQuotaRefreshIntervalSeconds: 后台主动刷新 Antigravity 额度的间隔（秒）。
 	// 0 使用默认 600；负数关闭后台刷新（仍会在管理员查看时刷新，并在多实例间共享快照）。
 	AntigravityQuotaRefreshIntervalSeconds int `mapstructure:"antigravity_quota_refresh_interval_seconds"`
+	// AntigravityUpstreamHTTP2: Antigravity 转发改用 HTTP/2（带 PING 保活）。默认 false：与 2.37.0 Hub
+	// 实抓一致只协商 HTTP/1.1（ALPN 仅 http/1.1）；长时间无数据的流经常被中间代理掐断时可打开。
+	AntigravityUpstreamHTTP2 bool `mapstructure:"antigravity_upstream_http2"`
 	// Antigravity stream limits are in seconds; zero uses the bounded defaults.
 	AntigravityStreamWriteTimeout int `mapstructure:"antigravity_stream_write_timeout"`
 	AntigravityStreamDrainTimeout int `mapstructure:"antigravity_stream_drain_timeout"`
@@ -2774,6 +2777,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_sticky_session_ttl_seconds", 86400)
 	viper.SetDefault("gateway.antigravity_quota_refresh_interval_seconds", 600)
+	viper.SetDefault("gateway.antigravity_upstream_http2", false)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

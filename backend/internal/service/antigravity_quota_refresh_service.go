@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 )
 
 // Antigravity 额度后台刷新与共享（对齐 Codex 的用量快照 + 自动停调）：
@@ -36,7 +37,14 @@ const (
 type AntigravityQuotaHeadroomCache interface {
 	SetAntigravityQuotaHeadroom(ctx context.Context, accountID int64, payload []byte, ttl time.Duration) error
 	GetAntigravityQuotaHeadroom(ctx context.Context, accountIDs []int64) (map[int64][]byte, error)
+	// 模型占位枚举（fetchAvailableModels 的 model 字段）全局一致，leader 刷新后共享给所有实例，
+	// 生成请求的 labels.model_enum 依赖它。
+	SetAntigravityModelEnums(ctx context.Context, payload []byte, ttl time.Duration) error
+	GetAntigravityModelEnums(ctx context.Context) ([]byte, error)
 }
+
+// antigravityModelEnumsTTL 覆盖多个刷新周期；leader 每轮刷新都会续期。
+const antigravityModelEnumsTTL = 24 * time.Hour
 
 type antigravityQuotaHeadroomWire struct {
 	ObservedAt time.Time                         `json:"observed_at"`
@@ -242,6 +250,12 @@ func (s *AntigravityQuotaRefreshService) pullShared(ctx context.Context) {
 			mergeAntigravityQuotaHeadroom(id, snap)
 		}
 	}
+	if raw, err := s.cache.GetAntigravityModelEnums(ctx); err == nil && len(raw) > 0 {
+		var enums map[string]string
+		if json.Unmarshal(raw, &enums) == nil {
+			antigravity.MergeModelEnums(enums)
+		}
+	}
 }
 
 // refreshAll 由 leader 主动查询全部可调度账号的额度，并按耗尽 / 恢复调整模型级冷却。
@@ -278,6 +292,25 @@ func (s *AntigravityQuotaRefreshService) refreshAll(ctx context.Context) {
 		}()
 	}
 	wg.Wait()
+	s.publishModelEnums(ctx)
+}
+
+// publishModelEnums 把本实例观测到的模型占位枚举写进 Redis，供其它实例生成 labels。
+func (s *AntigravityQuotaRefreshService) publishModelEnums(ctx context.Context) {
+	if s.cache == nil {
+		return
+	}
+	enums := antigravity.ModelEnumSnapshot()
+	if len(enums) == 0 {
+		return
+	}
+	payload, err := json.Marshal(enums)
+	if err != nil {
+		return
+	}
+	if err := s.cache.SetAntigravityModelEnums(ctx, payload, antigravityModelEnumsTTL); err != nil {
+		slog.Debug("antigravity_model_enums_publish_failed", "error", err)
+	}
 }
 
 // applyQuotaCooldowns 分组耗尽 → 写模型级冷却到重置时间；分组恢复 → 清掉此前因耗尽写入的冷却。

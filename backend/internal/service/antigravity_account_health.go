@@ -137,3 +137,21 @@ func selectByAntigravityHealth(accounts []accountWithLoad) *accountWithLoad {
 	}
 	return &accounts[scored[0].index]
 }
+
+// filterOutUnhealthyAntigravity 在同优先级候选里剔除持续不健康（越过粘性逃逸阈值）的 Antigravity 账号，
+// 混合分组（Antigravity 与其它平台同组）也适用；剔除后为空时保持原集合，不会因此无号可选。
+func filterOutUnhealthyAntigravity(accounts []accountWithLoad) []accountWithLoad {
+	if len(accounts) <= 1 {
+		return accounts
+	}
+	healthy := make([]accountWithLoad, 0, len(accounts))
+	for _, acc := range accounts {
+		if antigravityStickyEscapeReason(acc.account) == "" {
+			healthy = append(healthy, acc)
+		}
+	}
+	if len(healthy) == 0 || len(healthy) == len(accounts) {
+		return accounts
+	}
+	return healthy
+}

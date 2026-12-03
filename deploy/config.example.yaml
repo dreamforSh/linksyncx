@@ -585,6 +585,10 @@ gateway:
   # Antigravity 额度后台刷新间隔（秒）：leader 实例主动刷新可调度账号，余量快照经 Redis 多实例共享，
   # 耗尽的配额分组冷却到重置时间后自动恢复。0 使用默认 600；负数关闭后台刷新。
   antigravity_quota_refresh_interval_seconds: 600
+  # Antigravity upstream HTTP version. Default false = HTTP/1.1 only (ALPN http/1.1), matching the official
+  # 2.37.0 Hub language server; set true to use HTTP/2 with PING keepalive if long silent streams get cut by proxies.
+  # Antigravity 转发的 HTTP 版本：默认 false 只协商 HTTP/1.1（与官方 2.37.0 Hub 一致）；长时间无数据的流常被代理掐断时可设为 true 改走带 PING 保活的 HTTP/2。
+  antigravity_upstream_http2: false
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180
