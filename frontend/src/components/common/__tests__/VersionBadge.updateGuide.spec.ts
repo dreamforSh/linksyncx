@@ -74,20 +74,17 @@ describe('VersionBadge update guide', () => {
     expect(wrapper.find('[data-testid="docker-update-guide"]').exists()).toBe(false)
   })
 
-  it('shows the docker pull guide instead of the binary update inside a container', async () => {
-    Object.assign(storeState, { deployMode: 'docker', canSelfUpdate: false })
+  it('keeps the one-click update inside a container', async () => {
+    Object.assign(storeState, { deployMode: 'docker', canSelfUpdate: true })
+    performUpdate.mockResolvedValue({ need_restart: true })
     const wrapper = await openBadge()
 
-    const guide = wrapper.find('[data-testid="docker-update-guide"]')
-    expect(guide.exists()).toBe(true)
-    expect(guide.text()).toContain('docker pull ghcr.io/dreamforsh/linksyncx:0.2.26.1')
-    expect(guide.text()).toContain('image: ghcr.io/dreamforsh/linksyncx:0.2.26.1')
-    expect(guide.text()).toContain('docker compose up -d')
-    expect(wrapper.text()).not.toContain('version.updateNow')
-    expect(performUpdate).not.toHaveBeenCalled()
-
-    const copyButton = guide.findAll('button').find((b) => b.text().includes('version.copyCommand'))
-    expect(copyButton).toBeTruthy()
+    expect(wrapper.find('[data-testid="docker-update-guide"]').exists()).toBe(false)
+    const updateButton = wrapper.findAll('button').find((b) => b.text().includes('version.updateNow'))
+    expect(updateButton).toBeTruthy()
+    await updateButton!.trigger('click')
+    await flushPromises()
+    expect(performUpdate).toHaveBeenCalledTimes(1)
   })
 
   it('renders sanitized release notes with publish time and release link', async () => {
@@ -120,8 +117,8 @@ describe('VersionBadge update guide', () => {
     expect(section.find('a').exists()).toBe(false)
   })
 
-  it('hides the online rollback inside a container', async () => {
-    Object.assign(storeState, { deployMode: 'docker', canSelfUpdate: false, hasUpdate: false })
+  it('keeps the online rollback inside a container and defaults the manual guide to docker', async () => {
+    Object.assign(storeState, { deployMode: 'docker', canSelfUpdate: true, hasUpdate: false })
     getRollbackVersions.mockResolvedValue({
       versions: [{ version: '0.2.25.9', published_at: '2026-11-30T00:00:00Z', html_url: '' }]
     })
@@ -135,9 +132,7 @@ describe('VersionBadge update guide', () => {
     expect(versionButton).toBeTruthy()
     await versionButton!.trigger('click')
 
-    expect(wrapper.text()).toContain('version.dockerRollbackHint')
     expect(wrapper.text()).toContain('image: ghcr.io/dreamforsh/linksyncx:0.2.25.9')
-    expect(wrapper.text()).not.toContain('version.rollbackConfirm')
-    expect(rollback).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('version.rollbackConfirm')
   })
 })

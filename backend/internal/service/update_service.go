@@ -28,10 +28,6 @@ import (
 var (
 	ErrNoUpdateAvailable         = infraerrors.Conflict("ALREADY_UP_TO_DATE", "no update available; current version is latest")
 	ErrRollbackVersionNotAllowed = infraerrors.BadRequest("ROLLBACK_VERSION_NOT_ALLOWED", "version is not in the allowed rollback list")
-	// ErrSelfUpdateUnsupported is returned when the process runs inside a container:
-	// the binary lives in the image layer, so an in-place swap would be lost when
-	// the container is recreated. Containers are updated by pulling a new image.
-	ErrSelfUpdateUnsupported = infraerrors.Conflict("SELF_UPDATE_UNSUPPORTED_IN_CONTAINER", "in-place update is not supported inside a container; pull the new image and recreate the container instead")
 )
 
 const (
@@ -152,7 +148,9 @@ type UpdateInfo struct {
 	// DeployMode is "docker" when running inside a container, otherwise "binary".
 	DeployMode string `json:"deploy_mode"`
 	// CanSelfUpdate reports whether the one-click in-place binary update can run
-	// here: a release build that is not running inside a container.
+	// here: any release build, including one running inside a container (the
+	// swapped binary survives container restarts; recreating the container from
+	// the old image reverts it, so pin the new image tag as well).
 	CanSelfUpdate bool `json:"can_self_update"`
 	// DockerImage is the image repository (without tag) to pull for container updates.
 	DockerImage string `json:"docker_image"`
@@ -236,9 +234,6 @@ func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInf
 // PerformUpdate downloads and applies the update
 // Uses atomic file replacement pattern for safe in-place updates
 func (s *UpdateService) PerformUpdate(ctx context.Context) error {
-	if err := s.ensureSelfUpdateSupported(); err != nil {
-		return err
-	}
 	info, err := s.CheckUpdate(ctx, true)
 	if err != nil {
 		return err
@@ -252,14 +247,6 @@ func (s *UpdateService) PerformUpdate(ctx context.Context) error {
 		return fmt.Errorf("custom release information is unavailable")
 	}
 	return s.applyReleaseAssets(ctx, info.Custom.ReleaseInfo.Assets)
-}
-
-// ensureSelfUpdateSupported rejects binary replacement inside containers.
-func (s *UpdateService) ensureSelfUpdateSupported() error {
-	if s.deployEnv.InContainer() {
-		return ErrSelfUpdateUnsupported
-	}
-	return nil
 }
 
 // applyReleaseAssets downloads the platform archive from the given release assets,
@@ -356,9 +343,6 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 
 // Rollback restores the previous version
 func (s *UpdateService) Rollback() error {
-	if err := s.ensureSelfUpdateSupported(); err != nil {
-		return err
-	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("failed to get executable path: %w", err)
@@ -406,9 +390,6 @@ func (s *UpdateService) ListRollbackVersions(ctx context.Context) ([]RollbackVer
 // The target must be one of the versions returned by ListRollbackVersions;
 // anything else (including the current version) is rejected.
 func (s *UpdateService) RollbackToVersion(ctx context.Context, version string) error {
-	if err := s.ensureSelfUpdateSupported(); err != nil {
-		return err
-	}
 	target := normalizeCustomVersion(strings.TrimSpace(version))
 	if target == "" {
 		return ErrRollbackVersionNotAllowed
@@ -851,7 +832,7 @@ func (s *UpdateService) emptyUpdateInfo() *UpdateInfo {
 		Cached:        false,
 		BuildType:     s.buildType,
 		DeployMode:    deployMode,
-		CanSelfUpdate: s.buildType == "release" && !s.deployEnv.InContainer(),
+		CanSelfUpdate: s.buildType == "release",
 		DockerImage:   customDockerImage,
 		Custom: UpdateChannelInfo{
 			CurrentVersion: s.currentVersion,

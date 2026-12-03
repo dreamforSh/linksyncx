@@ -62,10 +62,6 @@ export default {
     deployDocker: 'Docker',
     dockerEditCompose: 'Edit the image tag in docker-compose.yml',
     dockerRecreate: 'Recreate the container',
-    dockerPullImage: 'Pull the new image',
-    dockerUpdateHint: 'Running inside a container: the binary ships in the image and cannot be replaced in place. Run these commands on the host to update:',
-    dockerLatestTagHint: 'If docker-compose.yml uses the :latest tag, run docker compose pull && docker compose up -d instead.',
-    dockerRollbackHint: 'Container deployments roll back by changing the image tag and recreating the container; online rollback is not available.',
     releaseNotesFor: 'Release notes for v{version}',
     publishedAt: 'Published {date}',
     openReleasePage: 'Open release page on GitHub'

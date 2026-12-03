@@ -333,76 +333,6 @@
                 </div>
               </div>
 
-              <!-- Priority 4a: Update available inside a container - the binary lives in
-                   the image, so show the image pull guide instead of the in-place update -->
-              <div
-                v-else-if="hasUpdate && isReleaseBuild && isContainerDeploy"
-                class="space-y-2"
-                data-testid="docker-update-guide"
-              >
-                <div
-                  class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/50 dark:bg-amber-900/20"
-                >
-                  <div
-                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/50"
-                  >
-                    <Icon
-                      name="download"
-                      size="sm"
-                      :stroke-width="2"
-                      class="text-amber-600 dark:text-amber-400"
-                    />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <p
-                      class="text-sm font-medium text-amber-700 dark:text-amber-300"
-                    >
-                      {{ t("version.updateAvailable") }}
-                    </p>
-                    <p class="text-xs text-amber-600/70 dark:text-amber-400/70">
-                      v{{ latestVersion }}
-                    </p>
-                  </div>
-                </div>
-
-                <p class="px-0.5 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
-                  {{ t("version.dockerUpdateHint") }}
-                </p>
-
-                <div
-                  class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600"
-                >
-                  <div
-                    class="flex items-center justify-between border-b border-gray-200 bg-gray-100 px-2 py-1.5 dark:border-dark-600 dark:bg-dark-700"
-                  >
-                    <span
-                      class="text-[11px] font-medium text-gray-500 dark:text-dark-300"
-                      >{{ t("version.deployDocker") }}</span
-                    >
-                    <button
-                      @click="copyToClipboard(dockerUpdateCommand)"
-                      class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:text-dark-400 dark:hover:bg-dark-600 dark:hover:text-dark-200"
-                    >
-                      <Icon
-                        :name="copied ? 'check' : 'copy'"
-                        size="xs"
-                        :stroke-width="2"
-                        :class="copied ? 'text-green-500' : ''"
-                      />
-                      {{ copied ? t("version.copied") : t("version.copyCommand") }}
-                    </button>
-                  </div>
-                  <code
-                    class="block select-all whitespace-pre-wrap break-all bg-gray-50 p-2.5 font-mono text-[10px] leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-dark-300"
-                    >{{ dockerUpdateCommand }}</code
-                  >
-                </div>
-
-                <p class="px-0.5 text-[11px] leading-4 text-gray-400 dark:text-dark-500">
-                  {{ t("version.dockerLatestTagHint") }}
-                </p>
-              </div>
-
               <!-- Priority 4: Update available for release build - show update button -->
               <div v-else-if="hasUpdate && isReleaseBuild" class="space-y-2">
                 <!-- Update info card -->
@@ -697,21 +627,6 @@
                               >
                             </div>
 
-                            <!-- Container: the image tag decides the version, no in-place rollback -->
-                            <p
-                              v-if="isContainerDeploy"
-                              class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-blue-600 dark:text-blue-400"
-                            >
-                              <Icon
-                                name="infoCircle"
-                                size="xs"
-                                :stroke-width="2"
-                                class="mt-px flex-shrink-0"
-                              />
-                              {{ t("version.dockerRollbackHint") }}
-                            </p>
-
-                            <template v-else>
                             <p
                               class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-amber-600 dark:text-amber-400"
                             >
@@ -770,7 +685,6 @@
                                     })
                               }}</span>
                             </button>
-                            </template>
                           </div>
                         </transition>
                       </template>
@@ -903,7 +817,7 @@ const latestVersion = computed(() => appStore.latestVersion);
 const hasUpdate = computed(() => appStore.hasUpdate);
 const releaseInfo = computed(() => appStore.releaseInfo);
 const buildType = computed(() => appStore.buildType);
-// 容器部署：二进制在镜像层里，原地替换会随容器重建丢失，改为给出拉取新镜像的指引。
+// 容器部署：同样支持一键原地更新/回退；手动回退指引默认切到 Docker 页签。
 const isContainerDeploy = computed(() => appStore.deployMode === "docker");
 const dockerImage = computed(() => appStore.dockerImage || DOCKER_IMAGE);
 
@@ -923,19 +837,6 @@ const hasReleasePage = computed(() => {
   return url !== "" && url !== "#";
 });
 
-const dockerUpdateCommand = computed(() => {
-  const imageRef = `${dockerImage.value}:${latestVersion.value}`;
-  return [
-    `# ${t("version.dockerPullImage")}`,
-    `docker pull ${imageRef}`,
-    "",
-    `# ${t("version.dockerEditCompose")}`,
-    `image: ${imageRef}`,
-    "",
-    `# ${t("version.dockerRecreate")}`,
-    "docker compose up -d",
-  ].join("\n");
-});
 
 // Update process states (local to this component)
 const updating = ref(false);
@@ -1011,10 +912,7 @@ const showReleaseSection = computed(
 );
 
 const dropdownWidthClass = computed(() => {
-  if (
-    (showReleaseSection.value && releaseNotesOpen.value) ||
-    (hasUpdate.value && isReleaseBuild.value && isContainerDeploy.value)
-  ) {
+  if (showReleaseSection.value && releaseNotesOpen.value) {
     return "w-[22rem]";
   }
   return rollbackPanelOpen.value && isReleaseBuild.value ? "w-80" : "w-72";

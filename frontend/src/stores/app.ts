@@ -283,8 +283,7 @@ export const useAppStore = defineStore('app', () => {
       releaseInfo.value = custom.release_info || null
       deployMode.value = data.deploy_mode === 'docker' ? 'docker' : 'binary'
       // 旧后端不下发 can_self_update：沿用"发布构建即可在线更新"的原有行为。
-      canSelfUpdate.value =
-        data.can_self_update ?? (buildType.value === 'release' && deployMode.value !== 'docker')
+      canSelfUpdate.value = data.can_self_update ?? buildType.value === 'release'
       dockerImage.value = data.docker_image || ''
       versionLoaded.value = true
       return data

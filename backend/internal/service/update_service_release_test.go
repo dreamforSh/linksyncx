@@ -148,7 +148,8 @@ func TestCheckUpdateReportsDeployMode(t *testing.T) {
 	}{
 		{name: "binary release", env: binaryDeployEnv(), buildType: "release", wantMode: "binary", wantCanUpdate: true},
 		{name: "binary source build", env: binaryDeployEnv(), buildType: "source", wantMode: "binary", wantCanUpdate: false},
-		{name: "docker release", env: dockerDeployEnv(), buildType: "release", wantMode: "docker", wantCanUpdate: false},
+		{name: "docker release", env: dockerDeployEnv(), buildType: "release", wantMode: "docker", wantCanUpdate: true},
+		{name: "docker source build", env: dockerDeployEnv(), buildType: "source", wantMode: "docker", wantCanUpdate: false},
 		{name: "unknown env defaults to binary", env: sysutil.DeployEnvironment{}, buildType: "release", wantMode: "binary", wantCanUpdate: true},
 	}
 	for _, tt := range tests {
@@ -176,15 +177,17 @@ func TestCheckUpdateReportsDeployMode(t *testing.T) {
 	}
 }
 
-func TestSelfUpdateRejectedInsideContainer(t *testing.T) {
-	client := &updateGitHubClientCallCounter{t: t}
+// Containers keep the one-click in-place update and rollback: the request goes
+// through the normal release checks instead of being rejected up front.
+func TestSelfUpdateAllowedInsideContainer(t *testing.T) {
+	client := &updateServiceGitHubClientStub{
+		recentReleases: []*GitHubRelease{{TagName: "custom-v0.2.26.0"}, {TagName: "custom-v0.2.25.9"}},
+	}
 	svc := NewUpdateService(&updateServiceCacheStub{}, client, "0.2.26.0", "release")
 	svc.deployEnv = dockerDeployEnv()
 
-	require.ErrorIs(t, svc.PerformUpdate(context.Background()), ErrSelfUpdateUnsupported)
-	require.ErrorIs(t, svc.Rollback(), ErrSelfUpdateUnsupported)
-	require.ErrorIs(t, svc.RollbackToVersion(context.Background(), "0.2.25.9"), ErrSelfUpdateUnsupported)
-	require.Zero(t, client.calls, "container mode must not reach GitHub at all")
+	require.ErrorIs(t, svc.PerformUpdate(context.Background()), ErrNoUpdateAvailable)
+	require.ErrorIs(t, svc.RollbackToVersion(context.Background(), "9.9.9.9"), ErrRollbackVersionNotAllowed)
 }
 
 func TestUpdaterUserAgentNeverNamesUpstreamProject(t *testing.T) {

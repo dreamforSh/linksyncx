@@ -29,14 +29,14 @@ export interface VersionInfo {
   build_type: string // "source" for manual builds, "release" for CI builds
   custom?: UpdateChannelInfo
   /**
-   * "docker" when the backend runs inside a container (the binary lives in the
-   * image, so updates must pull a new image), otherwise "binary". Absent on
-   * older backends.
+   * "docker" when the backend runs inside a container, otherwise "binary".
+   * Containers still support the one-click update; the manual rollback guide
+   * defaults to the Docker tab there. Absent on older backends.
    */
   deploy_mode?: DeployMode
   /** Whether the one-click in-place binary update can run on this deployment. */
   can_self_update?: boolean
-  /** Image repository (without tag) to pull for container updates. */
+  /** Image repository (without tag) used in the Docker manual rollback guide. */
   docker_image?: string
 }
 

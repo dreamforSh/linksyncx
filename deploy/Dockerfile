@@ -103,8 +103,10 @@ RUN addgroup -g 1000 sub2api && \
 # Set working directory
 WORKDIR /app
 
-# Tell the in-app updater this is a container: the binary lives in the image
-# layer, so updates must pull a new image instead of replacing the binary.
+# Tell the in-app updater this is a container (reported as deploy_mode=docker;
+# the manual rollback guide then defaults to Docker commands). One-click update
+# still works here: it survives restarts, but recreating the container from the
+# old image reverts it, so also bump the image tag.
 ENV UPDATE_DEPLOY_MODE=docker
 
 # Copy binary and runtime fallback resources from builder
