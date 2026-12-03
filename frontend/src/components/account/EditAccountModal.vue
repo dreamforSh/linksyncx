@@ -1262,6 +1262,19 @@
         </div>
       </div>
 
+      <!-- Gemini CLI 设备指纹（仅 Gemini OAuth） -->
+      <div
+        v-if="account.platform === 'gemini' && deviceProfileEditable"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        data-testid="edit-gemini-device-profile"
+      >
+        <label class="input-label mb-0">{{ t('admin.accounts.deviceProfile.title') }}</label>
+        <p class="mb-3 mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.accounts.deviceProfile.geminiHint') }}
+        </p>
+        <DeviceProfileEditor v-model="deviceProfile" platform="gemini" />
+      </div>
+
       <!-- Vertex Service Account -->
       <div v-if="(account.platform === 'gemini' || account.platform === 'anthropic') && account.type === 'service_account'" class="space-y-4">
         <div v-if="isVertexAPIKeyMode">

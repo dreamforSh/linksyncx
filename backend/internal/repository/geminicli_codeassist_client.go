@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/geminicli"
@@ -32,20 +33,16 @@ func (c *geminiCliCodeAssistClient) LoadCodeAssist(ctx context.Context, accessTo
 	}
 	resp, err := client.R().
 		SetContext(ctx).
-		SetHeader("Authorization", "Bearer "+accessToken).
-		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", geminicli.GeminiCLIUserAgent).
+		SetHeaders(codeAssistManagementHeaders(ctx, accessToken)).
 		SetBody(reqBody).
 		SetSuccessResult(&out).
 		Post(c.baseURL + "/v1internal:loadCodeAssist")
 	if err != nil {
-		fmt.Printf("[CodeAssist] LoadCodeAssist request error: %v\n", err)
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	if !resp.IsSuccessState() {
 		body := resp.String()
 		sanitizedBody := geminicli.SanitizeBodyForLogs(body)
-		fmt.Printf("[CodeAssist] LoadCodeAssist failed: status %d, body: %s\n", resp.StatusCode, sanitizedBody)
 
 		// Check if this is a SERVICE_DISABLED error and extract activation URL
 		if googleapi.IsServiceDisabledError(body) {
@@ -58,7 +55,6 @@ func (c *geminiCliCodeAssistClient) LoadCodeAssist(ctx context.Context, accessTo
 
 		return nil, fmt.Errorf("loadCodeAssist failed: status %d, body: %s", resp.StatusCode, sanitizedBody)
 	}
-	fmt.Printf("[CodeAssist] LoadCodeAssist success: status %d, response: %+v\n", resp.StatusCode, out)
 	return &out, nil
 }
 
@@ -67,8 +63,6 @@ func (c *geminiCliCodeAssistClient) OnboardUser(ctx context.Context, accessToken
 		reqBody = defaultOnboardUserRequest()
 	}
 
-	fmt.Printf("[CodeAssist] OnboardUser request body: %+v\n", reqBody)
-
 	var out geminicli.OnboardUserResponse
 	client, err := createGeminiCliReqClient(proxyURL)
 	if err != nil {
@@ -76,20 +70,16 @@ func (c *geminiCliCodeAssistClient) OnboardUser(ctx context.Context, accessToken
 	}
 	resp, err := client.R().
 		SetContext(ctx).
-		SetHeader("Authorization", "Bearer "+accessToken).
-		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", geminicli.GeminiCLIUserAgent).
+		SetHeaders(codeAssistManagementHeaders(ctx, accessToken)).
 		SetBody(reqBody).
 		SetSuccessResult(&out).
 		Post(c.baseURL + "/v1internal:onboardUser")
 	if err != nil {
-		fmt.Printf("[CodeAssist] OnboardUser request error: %v\n", err)
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	if !resp.IsSuccessState() {
 		body := resp.String()
 		sanitizedBody := geminicli.SanitizeBodyForLogs(body)
-		fmt.Printf("[CodeAssist] OnboardUser failed: status %d, body: %s\n", resp.StatusCode, sanitizedBody)
 
 		// Check if this is a SERVICE_DISABLED error and extract activation URL
 		if googleapi.IsServiceDisabledError(body) {
@@ -102,7 +92,6 @@ func (c *geminiCliCodeAssistClient) OnboardUser(ctx context.Context, accessToken
 
 		return nil, fmt.Errorf("onboardUser failed: status %d, body: %s", resp.StatusCode, sanitizedBody)
 	}
-	fmt.Printf("[CodeAssist] OnboardUser success: status %d, response: %+v\n", resp.StatusCode, out)
 	return &out, nil
 }
 
@@ -114,22 +103,24 @@ func createGeminiCliReqClient(proxyURL string) (*req.Client, error) {
 }
 
 func defaultLoadCodeAssistRequest() *geminicli.LoadCodeAssistRequest {
-	return &geminicli.LoadCodeAssistRequest{
-		Metadata: geminicli.LoadCodeAssistMetadata{
-			IDEType:    "ANTIGRAVITY",
-			Platform:   "PLATFORM_UNSPECIFIED",
-			PluginType: "GEMINI",
-		},
-	}
+	return &geminicli.LoadCodeAssistRequest{Metadata: geminicli.CoreClientMetadata("")}
 }
 
 func defaultOnboardUserRequest() *geminicli.OnboardUserRequest {
-	return &geminicli.OnboardUserRequest{
-		TierID: "LEGACY",
-		Metadata: geminicli.LoadCodeAssistMetadata{
-			IDEType:    "ANTIGRAVITY",
-			Platform:   "PLATFORM_UNSPECIFIED",
-			PluginType: "GEMINI",
-		},
+	return &geminicli.OnboardUserRequest{TierID: "free-tier", Metadata: geminicli.CoreClientMetadata("")}
+}
+
+// codeAssistManagementHeaders 是 loadCodeAssist / onboardUser 的官方同形请求头。
+// 设备取自 context（账号级设备画像），UA 模型段用 gemini-cli 的默认模型。
+func codeAssistManagementHeaders(ctx context.Context, accessToken string) map[string]string {
+	h := make(http.Header, 6)
+	geminicli.ApplyHeaders(h, geminicli.DefaultUserAgentModel, geminicli.DeviceFromContext(ctx), false)
+	out := make(map[string]string, len(h)+1)
+	for k, v := range h {
+		if len(v) > 0 {
+			out[k] = v[0]
+		}
 	}
+	out["Authorization"] = "Bearer " + accessToken
+	return out
 }

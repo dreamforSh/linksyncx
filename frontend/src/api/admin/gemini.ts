@@ -32,6 +32,14 @@ export interface GeminiExchangeCodeRequest {
   tier_id?: string
 }
 
+export interface GeminiRefreshTokenRequest {
+  refresh_token: string
+  proxy_id?: number
+  oauth_type?: 'code_assist' | 'google_one' | 'ai_studio'
+  project_id?: string
+  tier_id?: string
+}
+
 export type GeminiTokenInfo = {
   access_token?: string
   refresh_token?: string
@@ -42,6 +50,7 @@ export type GeminiTokenInfo = {
   project_id?: string
   oauth_type?: string
   tier_id?: string
+  email?: string
   extra?: Record<string, unknown>
   [key: string]: unknown
 }
@@ -64,9 +73,15 @@ export async function exchangeCode(payload: GeminiExchangeCodeRequest): Promise<
   return data
 }
 
+/** 校验 refresh token（可来自 Gemini CLI oauth_creds.json 等导出文件）并返回完整 token 信息。 */
+export async function refreshToken(payload: GeminiRefreshTokenRequest): Promise<GeminiTokenInfo> {
+  const { data } = await apiClient.post<GeminiTokenInfo>('/admin/gemini/oauth/refresh-token', payload)
+  return data
+}
+
 export async function getCapabilities(): Promise<GeminiOAuthCapabilities> {
   const { data } = await apiClient.get<GeminiOAuthCapabilities>('/admin/gemini/oauth/capabilities')
   return data
 }
 
-export default { generateAuthUrl, exchangeCode, getCapabilities }
+export default { generateAuthUrl, exchangeCode, refreshToken, getCapabilities }

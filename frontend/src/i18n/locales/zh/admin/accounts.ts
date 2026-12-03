@@ -888,6 +888,7 @@ export default {
         claudeHint: '固定此账号对外呈现的设备（X-Stainless-OS / Arch，可选 UA 模板），让每个账号像一台独立的电脑。留空则沿用默认指纹。',
         codexHint: '固定此账号的 Codex User-Agent（系统、架构、终端），让每个账号像一台独立的电脑。版本号始终跟随面板生效的 Codex 版本；留空则沿用默认。',
         antigravityHint: '固定此账号的 Antigravity 设备（系统与架构）。出站 User-Agent 为 antigravity/<当前版本> <系统>/<架构>，loadCodeAssist 的 platform 与之对应。留空则沿用默认 windows/amd64。',
+        geminiHint: '固定此账号的 Gemini CLI 设备（系统与架构）。出站 User-Agent 为 GeminiCLI-tui/<当前版本>/<模型> (<系统>; <架构>; terminal)，x-goog-api-client 的 Node 版本也按账号固定。留空则按账号自动派生一台设备。',
         antigravityPairInvalid: '系统与架构必须是 MacOS/arm64、MacOS/x64、Linux/arm64、Linux/x64、Windows/x64 之一，且两项都要填或都留空。',
         os: '操作系统',
         arch: '架构',
@@ -1724,6 +1725,19 @@ export default {
         sessionKey: 'sessionKey',
         keysCount: '{count} 个密钥',
         batchCreateAccounts: '将批量创建 {count} 个账号',
+        credentialImport: {
+          fromFile: '从文件导入',
+          formats:
+            '支持：每行一个 Refresh Token；Gemini CLI 的 oauth_creds.json；Antigravity Manager 等工具导出的账号 JSON（单个对象、数组或 accounts 列表，自动读取 refresh_token / project_id / email）；可一次选择多个文件。',
+          summary: '识别到 {count} 个凭据（重复 {duplicates}，缺少 Refresh Token 已跳过 {skipped}）',
+          errors: {
+            empty: '请输入 Refresh Token 或凭据 JSON',
+            'invalid-format': '格式无法识别：请每行一个 Refresh Token，或粘贴合法的 JSON',
+            'too-many': '单次最多导入 {max} 个账号',
+            'too-large': '内容过大，请分批导入',
+            'no-token': '没有找到任何 Refresh Token'
+          }
+        },
         sessionKeyPlaceholder:
           '每行一个 sessionKey，例如：\nsk-ant-sid01-xxxxx...\nsk-ant-sid01-yyyyy...',
         sessionKeyPlaceholderSingle: 'sk-ant-sid01-xxxxx...',
@@ -1933,7 +1947,15 @@ export default {
           aiStudioNotConfiguredTip:
             'AI Studio OAuth 未配置：请先设置 GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET，并在 Google OAuth Client 添加 Redirect URI：http://localhost:1455/auth/callback（Consent Screen scopes 需包含 https://www.googleapis.com/auth/generative-language.retriever）',
           aiStudioNotConfigured:
-            'AI Studio OAuth 未配置：请先设置 GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET，并在 Google OAuth Client 添加 Redirect URI：http://localhost:1455/auth/callback'
+            'AI Studio OAuth 未配置：请先设置 GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET，并在 Google OAuth Client 添加 Redirect URI：http://localhost:1455/auth/callback',
+          refreshTokenAuth: '导入 RT / 凭据',
+          refreshTokenDesc:
+            '粘贴已有的 Refresh Token 或凭据 JSON（如 Gemini CLI 的 ~/.gemini/oauth_creds.json），支持批量。系统会按上方选择的 OAuth 类型刷新令牌、自动识别 Project ID 与 Tier 后创建账号；内置授权（Code Assist / Google One）需要 Gemini CLI 客户端签发的 Refresh Token。',
+          refreshTokenPlaceholder: '每行一个 Refresh Token\n或粘贴 oauth_creds.json / 导出的账号 JSON',
+          validating: '验证中...',
+          validateAndCreate: '验证并创建账号',
+          pleaseEnterRefreshToken: '请输入 Refresh Token 或凭据 JSON',
+          failedToValidateRT: '验证 Refresh Token 失败'
         },
         // Antigravity specific
         antigravity: {
@@ -1957,8 +1979,8 @@ export default {
           failedToExchangeCode: 'Antigravity 授权码兑换失败',
           // Refresh Token auth
           refreshTokenAuth: '手动输入 RT',
-          refreshTokenDesc: '输入您已有的 Antigravity Refresh Token，支持批量输入（每行一个），系统将自动验证并创建账号。',
-          refreshTokenPlaceholder: '粘贴您的 Antigravity Refresh Token...\n支持多个，每行一个',
+          refreshTokenDesc: '输入已有的 Antigravity Refresh Token（每行一个），或粘贴 Antigravity Manager 等工具导出的账号 JSON（自动带入 project_id / 邮箱），系统将自动验证并创建账号。',
+          refreshTokenPlaceholder: '粘贴 Antigravity Refresh Token，每行一个\n或粘贴导出的账号 JSON',
           validating: '验证中...',
           validateAndCreate: '验证并创建账号',
           pleaseEnterRefreshToken: '请输入 Refresh Token',

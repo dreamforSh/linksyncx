@@ -86,7 +86,8 @@ export function useAntigravityOAuth() {
 
   const validateRefreshToken = async (
     refreshToken: string,
-    proxyId?: number | null
+    proxyId?: number | null,
+    projectId?: string
   ): Promise<AntigravityTokenInfo | null> => {
     if (!refreshToken.trim()) {
       error.value = t('admin.accounts.oauth.antigravity.pleaseEnterRefreshToken')
@@ -99,7 +100,8 @@ export function useAntigravityOAuth() {
     try {
       const tokenInfo = await adminAPI.antigravity.refreshAntigravityToken(
         refreshToken.trim(),
-        proxyId
+        proxyId,
+        projectId
       )
       return tokenInfo as AntigravityTokenInfo
     } catch (err: any) {

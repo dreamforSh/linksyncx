@@ -915,6 +915,7 @@ export function applyPlanType(
 // 账号设备画像（device profile）：每个账号固定一台“设备”。
 // Claude OAuth/SetupToken：device_os / device_arch（X-Stainless-OS / Arch），user_agent 可选；
 // Antigravity OAuth/SetupToken：device_os / device_arch，User-Agent 由网关按官方枚举派生，不接受手填；
+// Gemini OAuth（Code Assist / Google One）：同 Antigravity，钉住 Gemini CLI 的 platform / arch；
 // OpenAI OAuth/SetupToken：user_agent（Codex UA 的客户端名 / OS / 架构 / 终端段）。
 // 版本号由网关按生效版本重建，填写的版本不生效。
 // ---------------------------------------------------------------------------
@@ -957,8 +958,16 @@ export interface DeviceProfileValue {
  */
 export type DeviceProfileCreateMode = 'default' | 'random' | 'manual'
 
+export type DeviceProfilePlatform = 'anthropic' | 'openai' | 'antigravity' | 'gemini'
+
+/** 只钉 OS / 架构、User-Agent 由网关派生的平台。 */
+export function devicePinsOSArchOnly(platform: string): boolean {
+  return platform === 'antigravity' || platform === 'gemini'
+}
+
 export function isDeviceProfileCapable(platform: string, type: string, isShadow = false): boolean {
   if (isShadow) return false
+  if (platform === 'gemini') return type === 'oauth'
   if (type !== 'oauth' && type !== 'setup-token') return false
   return platform === 'anthropic' || platform === 'openai' || platform === 'antigravity'
 }
@@ -977,10 +986,10 @@ export function readDeviceProfile(
   platform: string
 ): DeviceProfileValue {
   const profile = emptyDeviceProfile()
-  if (platform !== 'antigravity') {
+  if (!devicePinsOSArchOnly(platform)) {
     profile.user_agent = credentialString(credentials, DEVICE_PROFILE_USER_AGENT_KEY)
   }
-  if (platform === 'anthropic' || platform === 'antigravity') {
+  if (platform === 'anthropic' || devicePinsOSArchOnly(platform)) {
     profile.device_os = credentialString(credentials, DEVICE_PROFILE_OS_KEY)
     profile.device_arch = credentialString(credentials, DEVICE_PROFILE_ARCH_KEY)
   }
@@ -1012,12 +1021,12 @@ export function applyDeviceProfile(
       delete credentials[key]
     }
   }
-  if (platform === 'antigravity') {
+  if (devicePinsOSArchOnly(platform)) {
     delete credentials[DEVICE_PROFILE_USER_AGENT_KEY]
   } else {
     setOrDelete(DEVICE_PROFILE_USER_AGENT_KEY, profile.user_agent)
   }
-  if (platform === 'anthropic' || platform === 'antigravity') {
+  if (platform === 'anthropic' || devicePinsOSArchOnly(platform)) {
     setOrDelete(DEVICE_PROFILE_OS_KEY, profile.device_os)
     setOrDelete(DEVICE_PROFILE_ARCH_KEY, profile.device_arch)
   }

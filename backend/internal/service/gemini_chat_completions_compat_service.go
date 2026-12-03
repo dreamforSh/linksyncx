@@ -17,7 +17,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/sjson"
 )
 
 // ForwardAsChatCompletions serves OpenAI Chat Completions clients through
@@ -389,28 +388,10 @@ func (s *GeminiMessagesCompatService) buildGeminiChatCompletionsUpstreamRequestF
 				}
 
 				// request 按原字节嵌入，保留 responseJsonSchema 等 schema 的属性顺序与数值字面量。
-				if !json.Valid(geminiReq) {
-					return nil, "", errors.New("failed to parse gemini request: invalid JSON")
-				}
-				wrapperBytes, err := json.Marshal(map[string]any{
-					"model":   mappedModel,
-					"project": projectID,
-				})
+				upstreamReq, err := newGeminiCodeAssistRequest(ctx, account, fullURL, accessToken, mappedModel, projectID, geminiReq, useUpstreamStream)
 				if err != nil {
 					return nil, "", err
 				}
-				wrappedBytes, err := sjson.SetRawBytes(wrapperBytes, "request", geminiReq)
-				if err != nil {
-					return nil, "", err
-				}
-
-				upstreamReq, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, bytes.NewReader(wrappedBytes))
-				if err != nil {
-					return nil, "", err
-				}
-				upstreamReq.Header.Set("Content-Type", "application/json")
-				upstreamReq.Header.Set("Authorization", "Bearer "+accessToken)
-				upstreamReq.Header.Set("User-Agent", geminicli.GeminiCLIUserAgent)
 				return upstreamReq, "x-request-id", nil
 			}
 

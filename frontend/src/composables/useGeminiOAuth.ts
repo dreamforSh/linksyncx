@@ -14,6 +14,7 @@ export interface GeminiTokenInfo {
   project_id?: string
   oauth_type?: string
   tier_id?: string
+  email?: string
   extra?: Record<string, unknown>
   [key: string]: unknown
 }
@@ -116,6 +117,37 @@ export function useGeminiOAuth() {
     }
   }
 
+  /** 校验 refresh token；批量导入时不弹全局错误，由调用方汇总。 */
+  const validateRefreshToken = async (params: {
+    refreshToken: string
+    proxyId?: number | null
+    oauthType?: 'code_assist' | 'google_one' | 'ai_studio'
+    projectId?: string
+    tierId?: string
+  }): Promise<GeminiTokenInfo | null> => {
+    const refreshToken = params.refreshToken?.trim()
+    if (!refreshToken) {
+      error.value = t('admin.accounts.oauth.gemini.pleaseEnterRefreshToken')
+      return null
+    }
+    loading.value = true
+    error.value = ''
+    try {
+      const payload: Record<string, unknown> = { refresh_token: refreshToken }
+      if (params.proxyId) payload.proxy_id = params.proxyId
+      if (params.oauthType) payload.oauth_type = params.oauthType
+      if (params.projectId?.trim()) payload.project_id = params.projectId.trim()
+      if (params.tierId?.trim()) payload.tier_id = params.tierId.trim()
+      const tokenInfo = await adminAPI.gemini.refreshToken(payload as any)
+      return tokenInfo as GeminiTokenInfo
+    } catch (err: any) {
+      error.value = extractApiErrorMessage(err, t('admin.accounts.oauth.gemini.failedToValidateRT'))
+      return null
+    } finally {
+      loading.value = false
+    }
+  }
+
   const buildCredentials = (tokenInfo: GeminiTokenInfo): Record<string, unknown> => {
     let expiresAt: string | undefined
     if (typeof tokenInfo.expires_at === 'number' && Number.isFinite(tokenInfo.expires_at)) {
@@ -159,6 +191,7 @@ export function useGeminiOAuth() {
     resetState,
     generateAuthUrl,
     exchangeAuthCode,
+    validateRefreshToken,
     buildCredentials,
     buildExtraInfo,
     getCapabilities

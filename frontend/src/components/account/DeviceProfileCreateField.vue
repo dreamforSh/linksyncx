@@ -41,10 +41,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DeviceProfileEditor from './DeviceProfileEditor.vue'
-import type { DeviceProfileCreateMode, DeviceProfileValue } from './credentialsBuilder'
+import type { DeviceProfileCreateMode, DeviceProfilePlatform, DeviceProfileValue } from './credentialsBuilder'
 
 const props = defineProps<{
-  platform: 'anthropic' | 'openai' | 'antigravity'
+  platform: DeviceProfilePlatform
   mode: DeviceProfileCreateMode
   modelValue: DeviceProfileValue
 }>()
@@ -59,6 +59,7 @@ const { t } = useI18n()
 const profileHint = computed(() => {
   if (props.platform === 'anthropic') return t('admin.accounts.deviceProfile.claudeHint')
   if (props.platform === 'antigravity') return t('admin.accounts.deviceProfile.antigravityHint')
+  if (props.platform === 'gemini') return t('admin.accounts.deviceProfile.geminiHint')
   return t('admin.accounts.deviceProfile.codexHint')
 })
 

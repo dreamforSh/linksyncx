@@ -683,6 +683,7 @@ export default {
         claudeHint: 'Pin the device this account presents (X-Stainless-OS / Arch, optional UA template) so each account looks like a separate computer. Leave empty to keep the default fingerprint.',
         codexHint: 'Pin the Codex User-Agent of this account (OS, architecture, terminal) so each account looks like a separate computer. The version always follows the effective Codex version; leave empty to keep the default.',
         antigravityHint: "Pin this account's Antigravity device (OS and architecture). The outbound User-Agent is antigravity/<current version> <os>/<arch>, and loadCodeAssist's platform matches it. Leave empty to keep the default windows/amd64.",
+        geminiHint: "Pin this account's Gemini CLI device (OS and architecture). The outbound User-Agent is GeminiCLI-tui/<current version>/<model> (<os>; <arch>; terminal), and the Node version in x-goog-api-client is also fixed per account. Leave empty to derive a device from the account automatically.",
         antigravityPairInvalid: 'OS and architecture must be one of MacOS/arm64, MacOS/x64, Linux/arm64, Linux/x64, Windows/x64, and both must be set or both left empty.',
         os: 'Operating system',
         arch: 'Architecture',
@@ -1537,6 +1538,19 @@ export default {
         sessionKey: 'sessionKey',
         keysCount: '{count} keys',
         batchCreateAccounts: 'Will batch create {count} accounts',
+        credentialImport: {
+          fromFile: 'Import from file',
+          formats:
+            'Accepted: one refresh token per line; the Gemini CLI oauth_creds.json; account JSON exported by tools such as Antigravity Manager (a single object, an array or an accounts list; refresh_token / project_id / email are read automatically). You can pick several files at once.',
+          summary: '{count} credential(s) recognized ({duplicates} duplicate, {skipped} skipped without a refresh token)',
+          errors: {
+            empty: 'Enter a refresh token or credential JSON',
+            'invalid-format': 'Unrecognized format: use one refresh token per line, or paste valid JSON',
+            'too-many': 'At most {max} accounts per import',
+            'too-large': 'Input is too large, import in smaller batches',
+            'no-token': 'No refresh token found'
+          }
+        },
         sessionKeyPlaceholder:
           'One sessionKey per line, e.g.:\nsk-ant-sid01-xxxxx...\nsk-ant-sid01-yyyyy...',
         sessionKeyPlaceholderSingle: 'sk-ant-sid01-xxxxx...',
@@ -1756,7 +1770,15 @@ export default {
 	          aiStudioNotConfiguredTip:
 	            'AI Studio OAuth is not configured: set GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET and add Redirect URI: http://localhost:1455/auth/callback (Consent screen scopes must include https://www.googleapis.com/auth/generative-language.retriever)',
 	          aiStudioNotConfigured:
-	            'AI Studio OAuth is not configured: set GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET and add Redirect URI: http://localhost:1455/auth/callback'
+	            'AI Studio OAuth is not configured: set GEMINI_OAUTH_CLIENT_ID / GEMINI_OAUTH_CLIENT_SECRET and add Redirect URI: http://localhost:1455/auth/callback',
+          refreshTokenAuth: 'Import RT / credentials',
+          refreshTokenDesc:
+            'Paste existing refresh tokens or credential JSON (such as ~/.gemini/oauth_creds.json from the Gemini CLI), batch supported. Tokens are refreshed with the OAuth type selected above, then Project ID and tier are detected automatically. Built-in OAuth (Code Assist / Google One) needs refresh tokens issued to the Gemini CLI client.',
+          refreshTokenPlaceholder: 'One refresh token per line\nor paste oauth_creds.json / exported account JSON',
+          validating: 'Validating...',
+          validateAndCreate: 'Validate & Create Account',
+          pleaseEnterRefreshToken: 'Enter a refresh token or credential JSON',
+          failedToValidateRT: 'Failed to validate refresh token'
 	        },
         // Antigravity specific
         antigravity: {
@@ -1780,7 +1802,7 @@ export default {
                     failedToExchangeCode: 'Failed to exchange Antigravity auth code',
                     // Refresh Token auth
                     refreshTokenAuth: 'Manual RT',
-                    refreshTokenDesc: 'Enter your existing Antigravity Refresh Token. Supports batch input (one per line). The system will automatically validate and create accounts.',
+                    refreshTokenDesc: 'Enter existing Antigravity refresh tokens (one per line), or paste account JSON exported by tools such as Antigravity Manager (project_id and email are carried over). The system will validate them and create accounts.',
                     refreshTokenPlaceholder: 'Paste your Antigravity Refresh Token...\nSupports multiple tokens, one per line',
                     validating: 'Validating...',
                     validateAndCreate: 'Validate & Create',

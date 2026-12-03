@@ -20,6 +20,8 @@ const {
   exchangeCodeMock,
   randomDeviceProfilesMock,
   refreshOpenAITokenMock,
+  refreshAntigravityTokenMock,
+  geminiRefreshTokenMock,
   authIsSimpleMode,
   showErrorMock,
 } = vi.hoisted(() => ({
@@ -35,6 +37,8 @@ const {
   exchangeCodeMock: vi.fn(),
   randomDeviceProfilesMock: vi.fn(),
   refreshOpenAITokenMock: vi.fn(),
+  refreshAntigravityTokenMock: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
+  geminiRefreshTokenMock: vi.fn(),
   authIsSimpleMode: { value: true },
   showErrorMock: vi.fn(),
 }))
@@ -92,7 +96,11 @@ vi.mock('@/api/admin', () => ({
       }),
     },
     antigravity: {
-      refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
+      refreshAntigravityToken: refreshAntigravityTokenMock,
+    },
+    gemini: {
+      refreshToken: geminiRefreshTokenMock,
+      getCapabilities: vi.fn().mockResolvedValue({ ai_studio_oauth_enabled: false, required_redirect_uris: [] }),
     },
     settings: {
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
@@ -1139,9 +1147,14 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
 
-    wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', 'rt-antigravity-1')
+    refreshAntigravityTokenMock.mockClear()
+    wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit(
+      'validate-refresh-token',
+      '{"refresh_token":"rt-antigravity-1","project_id":"ag-proj"}'
+    )
     await flushPromises()
 
+    expect(refreshAntigravityTokenMock).toHaveBeenCalledWith('rt-antigravity-1', null, 'ag-proj')
     expect(createAccountMock).toHaveBeenCalledTimes(1)
     expect(syncUpstreamModelsMock).toHaveBeenCalledWith(99)
   })
@@ -1758,6 +1771,66 @@ describe('CreateAccountModal gemini explicit cache upstream switch', () => {
     const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
     expect(credentials).toMatchObject({ base_url: 'https://upstream.example.com' })
     expect(credentials).not.toHaveProperty('tier_id')
+  })
+
+  it('imports Gemini credentials from oauth_creds / exported JSON in one batch', async () => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 50, platform: 'gemini', type: 'oauth' })
+    geminiRefreshTokenMock.mockReset().mockImplementation(async (payload: Record<string, unknown>) => ({
+      access_token: 'ya29.test',
+      refresh_token: payload.refresh_token,
+      token_type: 'Bearer',
+      expires_at: 1900000000,
+      project_id: (payload.project_id as string) || 'auto-project',
+      oauth_type: payload.oauth_type,
+      tier_id: 'google_one_free',
+      email: payload.refresh_token === '1//0gB' ? 'b@example.com' : undefined,
+    }))
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Gemini')
+    await selectButtonByText(wrapper, 'admin.accounts.gemini.accountType.oauthTitle')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Gemini RT')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(wrapper.getComponent(OAuthAuthorizationFlowStub).attributes('credential-import')).toBeDefined()
+    wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit(
+      'validate-refresh-token',
+      JSON.stringify({
+        accounts: [
+          { email: 'a@example.com', token: { refresh_token: '1//0gA', project_id: 'proj-a' } },
+          { refresh_token: '1//0gB' },
+        ],
+      })
+    )
+    await flushPromises()
+
+    expect(geminiRefreshTokenMock).toHaveBeenCalledTimes(2)
+    expect(geminiRefreshTokenMock.mock.calls[0]?.[0]).toMatchObject({
+      refresh_token: '1//0gA',
+      project_id: 'proj-a',
+      oauth_type: 'google_one',
+    })
+    expect(geminiRefreshTokenMock.mock.calls[1]?.[0]).not.toHaveProperty('project_id')
+    expect(createAccountMock).toHaveBeenCalledTimes(2)
+    const first = createAccountMock.mock.calls[0]?.[0]
+    expect(first).toMatchObject({ name: 'Gemini RT a@example.com', platform: 'gemini', type: 'oauth' })
+    expect(first?.credentials).toMatchObject({ refresh_token: '1//0gA', project_id: 'proj-a', oauth_type: 'google_one' })
+    expect(createAccountMock.mock.calls[1]?.[0]?.name).toBe('Gemini RT b@example.com')
+    expect(wrapper.emitted('created')).toBeTruthy()
+  })
+
+  it('rejects unparseable Gemini credential input without calling the API', async () => {
+    geminiRefreshTokenMock.mockReset()
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Gemini')
+    await selectButtonByText(wrapper, 'admin.accounts.gemini.accountType.oauthTitle')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Gemini RT')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', '{"broken": ')
+    await flushPromises()
+    expect(geminiRefreshTokenMock).not.toHaveBeenCalled()
   })
 
   it('shows the OAuth tier fallback only on the OAuth form', async () => {

@@ -401,7 +401,7 @@ export interface DeviceProfile {
   device_arch: string
 }
 
-export type DeviceProfilePlatform = 'anthropic' | 'openai' | 'antigravity'
+export type DeviceProfilePlatform = 'anthropic' | 'openai' | 'antigravity' | 'gemini'
 export type DeviceProfileBatchAction = 'randomize' | 'clear'
 
 export interface DeviceProfileBatchItem {

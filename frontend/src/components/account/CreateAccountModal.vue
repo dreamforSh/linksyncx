@@ -1216,6 +1216,19 @@
         </div>
       </div>
 
+      <!-- Gemini CLI 设备指纹（仅 Gemini OAuth） -->
+      <div
+        v-if="form.platform === 'gemini' && accountCategory === 'oauth-based'"
+        class="rounded-lg border border-gray-200 p-4 dark:border-dark-600"
+        data-testid="create-gemini-device-profile"
+      >
+        <DeviceProfileCreateField
+          v-model:mode="deviceProfileMode"
+          v-model="deviceProfile"
+          platform="gemini"
+        />
+      </div>
+
       <!-- Account Type Selection (Antigravity - OAuth or Upstream) -->
       <div v-if="form.platform === 'antigravity'">
         <label class="input-label">{{ t('admin.accounts.accountType') }}</label>
@@ -4173,7 +4186,8 @@
         :show-proxy-warning="form.platform !== 'openai' && form.platform !== 'grok' && !!form.proxy_id"
         :allow-multiple="form.platform === 'anthropic'"
         :show-cookie-option="form.platform === 'anthropic'"
-        :show-refresh-token-option="form.platform === 'openai' || form.platform === 'antigravity' || form.platform === 'grok'"
+        :show-refresh-token-option="form.platform === 'openai' || form.platform === 'antigravity' || form.platform === 'grok' || form.platform === 'gemini'"
+        :credential-import="form.platform === 'antigravity' || form.platform === 'gemini'"
         :show-mobile-refresh-token-option="form.platform === 'openai'"
         :show-session-token-option="false"
         :show-access-token-option="false"
@@ -4584,6 +4598,7 @@ import OpenCodeGoProtocolRulesEditor from '@/components/account/OpenCodeGoProtoc
 import PerplexityOptionsFields from '@/components/account/PerplexityOptionsFields.vue'
 import HeaderOverrideEditor from '@/components/account/HeaderOverrideEditor.vue'
 import DeviceProfileCreateField from '@/components/account/DeviceProfileCreateField.vue'
+import { GOOGLE_CREDENTIAL_MAX_BATCH, parseGoogleCredentialInput } from '@/utils/googleCredentialImport'
 import { allSelectedGroupsEnableLongContextPricing } from '@/components/account/longContextBilling'
 import {
   applyAntigravityProjectID,
@@ -4620,6 +4635,7 @@ import {
   CLAUDE_DEVICE_USER_AGENT_PATTERN,
   isAntigravityDevicePair,
   type DeviceProfileCreateMode,
+  type DeviceProfilePlatform,
   type DeviceProfileValue,
   type HeaderOverrideRow,
   type OpenCodeAccountMode,
@@ -5304,7 +5320,7 @@ const codexFingerprintModeOptions = computed(() => [
 // 账号级设备指纹（Claude / Codex 的 OAuth 与 Setup Token）。默认沿用默认指纹。
 const deviceProfileMode = ref<DeviceProfileCreateMode>('default')
 const deviceProfile = ref<DeviceProfileValue>(emptyDeviceProfile())
-const deviceProfilePlatform = computed<'anthropic' | 'openai' | 'antigravity' | null>(() => {
+const deviceProfilePlatform = computed<DeviceProfilePlatform | null>(() => {
   if (form.platform === 'antigravity') {
     // 反重力的「上游 / API Key」仍停在 oauth-based 分类上，不能只看分类。
     return antigravityAccountType.value === 'oauth' ? 'antigravity' : null
@@ -5312,6 +5328,7 @@ const deviceProfilePlatform = computed<'anthropic' | 'openai' | 'antigravity' | 
   if (accountCategory.value !== 'oauth-based') return null
   if (form.platform === 'anthropic') return 'anthropic'
   if (form.platform === 'openai') return 'openai'
+  if (form.platform === 'gemini') return 'gemini'
   return null
 })
 type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
@@ -7066,6 +7083,8 @@ const handleValidateRefreshToken = (rt: string) => {
     handleOpenAIValidateRT(rt)
   } else if (form.platform === 'antigravity') {
     handleAntigravityValidateRT(rt)
+  } else if (form.platform === 'gemini') {
+    handleGeminiValidateRT(rt)
   } else if (form.platform === 'grok') {
     handleGrokValidateRT(rt)
   }
@@ -7092,7 +7111,7 @@ const validateDeviceProfileInput = () => {
     return false
   }
   if (
-    deviceProfilePlatform.value === 'antigravity' &&
+    (deviceProfilePlatform.value === 'antigravity' || deviceProfilePlatform.value === 'gemini') &&
     deviceProfileMode.value === 'manual' &&
     !isAntigravityDevicePair(deviceProfile.value.device_os, deviceProfile.value.device_arch)
   ) {
@@ -7921,16 +7940,17 @@ const handleOpenAIValidateMobileRT = (rt: string) => handleOpenAIBatchRT(rt, OPE
 const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
   if (!refreshTokenInput.trim()) return
 
-  // Parse multiple refresh tokens (one per line)
-  const refreshTokens = refreshTokenInput
-    .split('\n')
-    .map((rt) => rt.trim())
-    .filter((rt) => rt)
-
-  if (refreshTokens.length === 0) {
-    antigravityOAuth.error.value = t('admin.accounts.oauth.antigravity.pleaseEnterRefreshToken')
+  // 每行一个 RT，或 JSON（Antigravity Manager / 本系统导出等），可带 project_id / email
+  const parsed = parseGoogleCredentialInput(refreshTokenInput)
+  if (parsed.status === 'invalid') {
+    antigravityOAuth.error.value =
+      parsed.reason === 'empty'
+        ? t('admin.accounts.oauth.antigravity.pleaseEnterRefreshToken')
+        : t(`admin.accounts.oauth.credentialImport.errors.${parsed.reason}`, { max: GOOGLE_CREDENTIAL_MAX_BATCH })
     return
   }
+  const credentialEntries = parsed.entries
+  const refreshTokens = credentialEntries.map((entry) => entry.refreshToken)
   if (blockClashBatchCreate(refreshTokens.length, (message) => (antigravityOAuth.error.value = message))) return
 
   let deviceProfiles: Array<DeviceProfileValue | null>
@@ -7954,7 +7974,8 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
       try {
         const tokenInfo = await antigravityOAuth.validateRefreshToken(
           refreshTokens[i],
-          form.proxy_id
+          form.proxy_id,
+          credentialEntries[i].projectId
         )
         if (!tokenInfo) {
           failedCount++
@@ -7971,7 +7992,7 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
         Object.assign(credentials, antigravityRestrictionCredentials.value)
         
         // Generate account name with index for batch
-        const accountName = refreshTokens.length > 1 ? `${form.name} #${i + 1}` : form.name
+        const accountName = batchCredentialAccountName(form.name, i, refreshTokens.length, credentialEntries[i].email || tokenInfo.email)
 
         const createPayload = withAntigravityConfirmFlag({
           name: accountName,
@@ -8025,6 +8046,110 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
   }
 }
 
+// 批量导入时的账号名：单个沿用表单名；多个优先用邮箱区分，否则加序号。
+const batchCredentialAccountName = (baseName: string, index: number, total: number, email?: unknown) => {
+  if (total <= 1) return baseName
+  const label = typeof email === 'string' ? email.trim() : ''
+  return label ? `${baseName} ${label}` : `${baseName} #${index + 1}`
+}
+
+// Gemini refresh token / 凭据 JSON 批量导入（参考 Antigravity Manager 的凭据导入）
+const handleGeminiValidateRT = async (refreshTokenInput: string) => {
+  if (!refreshTokenInput.trim()) return
+  const parsed = parseGoogleCredentialInput(refreshTokenInput)
+  if (parsed.status === 'invalid') {
+    geminiOAuth.error.value =
+      parsed.reason === 'empty'
+        ? t('admin.accounts.oauth.gemini.pleaseEnterRefreshToken')
+        : t(`admin.accounts.oauth.credentialImport.errors.${parsed.reason}`, { max: GOOGLE_CREDENTIAL_MAX_BATCH })
+    return
+  }
+  const entries = parsed.entries
+  if (blockClashBatchCreate(entries.length, (message) => (geminiOAuth.error.value = message))) return
+
+  let deviceProfiles: Array<DeviceProfileValue | null>
+  try {
+    deviceProfiles = await resolveCreateDeviceProfiles(entries.length)
+  } catch (error) {
+    geminiOAuth.error.value = extractApiErrorMessage(error, t('admin.accounts.deviceProfile.randomizeFailed'))
+    appStore.showError(geminiOAuth.error.value)
+    return
+  }
+
+  geminiOAuth.loading.value = true
+  geminiOAuth.error.value = ''
+  const formProjectId = typeof oauthFlowRef.value?.projectId === 'string' ? oauthFlowRef.value.projectId.trim() : ''
+
+  let successCount = 0
+  let failedCount = 0
+  const errors: string[] = []
+  try {
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
+      try {
+        const tokenInfo = await geminiOAuth.validateRefreshToken({
+          refreshToken: entry.refreshToken,
+          proxyId: form.proxy_id,
+          oauthType: geminiOAuthType.value,
+          projectId: entry.projectId || (entries.length === 1 ? formProjectId : ''),
+          tierId: geminiSelectedTier.value
+        })
+        if (!tokenInfo) {
+          failedCount++
+          errors.push(`#${i + 1}: ${geminiOAuth.error.value || 'Validation failed'}`)
+          geminiOAuth.error.value = ''
+          continue
+        }
+        const credentials = withDeviceProfile(geminiOAuth.buildCredentials(tokenInfo), deviceProfiles[i])
+        if (!applyTempUnschedConfig(credentials)) {
+          return
+        }
+        const extra = withUpstreamRequestIdHeader(geminiOAuth.buildExtraInfo(tokenInfo))
+        await adminAPI.accounts.create({
+          name: batchCredentialAccountName(form.name, i, entries.length, entry.email || tokenInfo.email),
+          notes: form.notes,
+          platform: 'gemini',
+          type: 'oauth',
+          credentials,
+          extra,
+          proxy_id: form.proxy_id,
+          concurrency: form.concurrency,
+          load_factor: form.load_factor ?? undefined,
+          priority: form.priority,
+          rate_multiplier: form.rate_multiplier,
+          group_ids: form.group_ids,
+          expires_at: form.expires_at,
+          auto_pause_on_expired: autoPauseOnExpired.value
+        })
+        successCount++
+      } catch (error: any) {
+        failedCount++
+        const errMsg = clashErrorMessage(error, t) ?? extractApiErrorMessage(error, 'Unknown error')
+        errors.push(`#${i + 1}: ${errMsg}`)
+      }
+    }
+
+    if (successCount > 0 && failedCount === 0) {
+      appStore.showSuccess(
+        entries.length > 1
+          ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
+          : t('admin.accounts.accountCreated')
+      )
+      emit('created')
+      handleClose()
+    } else if (successCount > 0) {
+      appStore.showWarning(t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount }))
+      geminiOAuth.error.value = errors.join('\n')
+      emit('created')
+    } else {
+      geminiOAuth.error.value = errors.join('\n')
+      appStore.showError(t('admin.accounts.oauth.batchFailed'))
+    }
+  } finally {
+    geminiOAuth.loading.value = false
+  }
+}
+
 // Gemini OAuth 授权码兑换
 const handleGeminiExchange = async (authCode: string) => {
   if (!authCode.trim() || !geminiOAuth.sessionId.value) return
@@ -8051,7 +8176,8 @@ const handleGeminiExchange = async (authCode: string) => {
     })
     if (!tokenInfo) return
 
-    const credentials = geminiOAuth.buildCredentials(tokenInfo)
+    const [accountDeviceProfile] = await resolveCreateDeviceProfiles(1)
+    const credentials = withDeviceProfile(geminiOAuth.buildCredentials(tokenInfo), accountDeviceProfile)
     const extra = geminiOAuth.buildExtraInfo(tokenInfo)
     await createAccountAndFinish('gemini', 'oauth', credentials, extra)
   } catch (error: any) {

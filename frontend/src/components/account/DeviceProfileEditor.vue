@@ -27,7 +27,7 @@
       </div>
     </div>
 
-    <div v-if="platform !== 'antigravity'">
+    <div v-if="!devicePinsOSArchOnly(platform)">
       <label class="input-label">{{ t('admin.accounts.deviceProfile.userAgent') }}</label>
       <input
         :value="modelValue.user_agent"
@@ -87,12 +87,14 @@ import {
   CLAUDE_DEVICE_ARCH_OPTIONS,
   CLAUDE_DEVICE_OS_OPTIONS,
   CLAUDE_DEVICE_USER_AGENT_PATTERN,
+  devicePinsOSArchOnly,
   emptyDeviceProfile,
+  type DeviceProfilePlatform,
   type DeviceProfileValue
 } from './credentialsBuilder'
 
 const props = defineProps<{
-  platform: 'anthropic' | 'openai' | 'antigravity'
+  platform: DeviceProfilePlatform
   modelValue: DeviceProfileValue
 }>()
 
@@ -105,7 +107,7 @@ const appStore = useAppStore()
 
 const osOptions = CLAUDE_DEVICE_OS_OPTIONS
 const archOptions = computed(() => {
-  if (props.platform === 'antigravity' && props.modelValue.device_os === 'Windows') {
+  if (devicePinsOSArchOnly(props.platform) && props.modelValue.device_os === 'Windows') {
     return CLAUDE_DEVICE_ARCH_OPTIONS.filter((arch) => arch !== 'arm64')
   }
   return CLAUDE_DEVICE_ARCH_OPTIONS
@@ -126,7 +128,7 @@ const userAgentInvalid = computed(() => {
 
 const update = (patch: Partial<DeviceProfileValue>) => {
   const next = { ...props.modelValue, ...patch }
-  if (props.platform === 'antigravity' && next.device_os === 'Windows' && next.device_arch === 'arm64') {
+  if (devicePinsOSArchOnly(props.platform) && next.device_os === 'Windows' && next.device_arch === 'arm64') {
     next.device_arch = ''
   }
   emit('update:modelValue', next)
@@ -141,7 +143,7 @@ const randomize = async () => {
       user_agent:
         props.platform === 'anthropic'
           ? props.modelValue.user_agent
-          : props.platform === 'antigravity'
+          : devicePinsOSArchOnly(props.platform)
             ? ''
             : profile.user_agent || '',
       device_os: profile.device_os || '',

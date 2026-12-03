@@ -2741,7 +2741,7 @@ func (s *AccountTestService) buildGeminiOAuthRequest(ctx context.Context, accoun
 	}
 
 	// Code Assist mode (with project_id)
-	return s.buildCodeAssistRequest(ctx, accessToken, projectID, modelID, payload)
+	return s.buildCodeAssistRequest(ctx, account, accessToken, projectID, modelID, payload)
 }
 
 func (s *AccountTestService) buildGeminiServiceAccountRequest(ctx context.Context, account *Account, modelID string, payload []byte) (*http.Request, error) {
@@ -2760,36 +2760,14 @@ func (s *AccountTestService) buildGeminiServiceAccountRequest(ctx context.Contex
 	return req, nil
 }
 
-// buildCodeAssistRequest builds request for Google Code Assist API (used by Gemini CLI and Antigravity)
-func (s *AccountTestService) buildCodeAssistRequest(ctx context.Context, accessToken, projectID, modelID string, payload []byte) (*http.Request, error) {
-	var inner map[string]any
-	if err := json.Unmarshal(payload, &inner); err != nil {
-		return nil, err
-	}
-
-	wrapped := map[string]any{
-		"model":   modelID,
-		"project": projectID,
-		"request": inner,
-	}
-	wrappedBytes, _ := json.Marshal(wrapped)
-
+// buildCodeAssistRequest builds request for Google Code Assist API (Gemini CLI wire shape).
+func (s *AccountTestService) buildCodeAssistRequest(ctx context.Context, account *Account, accessToken, projectID, modelID string, payload []byte) (*http.Request, error) {
 	normalizedBaseURL, err := s.validateUpstreamBaseURL(geminicli.GeminiCliBaseURL)
 	if err != nil {
 		return nil, err
 	}
 	fullURL := fmt.Sprintf("%s/v1internal:streamGenerateContent?alt=sse", normalizedBaseURL)
-
-	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewReader(wrappedBytes))
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("User-Agent", geminicli.GeminiCLIUserAgent)
-
-	return req, nil
+	return newGeminiCodeAssistRequest(ctx, account, fullURL, accessToken, modelID, projectID, payload, true)
 }
 
 // createGeminiTestPayload creates a minimal test payload for Gemini API.

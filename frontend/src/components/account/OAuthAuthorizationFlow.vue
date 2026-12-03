@@ -164,9 +164,10 @@
               </label>
               <textarea
                 v-model="refreshTokenInput"
-                rows="3"
+                :rows="credentialImport ? 6 : 3"
                 class="input w-full resize-y font-mono text-sm"
                 :placeholder="t(getOAuthKey('refreshTokenPlaceholder'))"
+                data-testid="oauth-refresh-token-input"
               ></textarea>
               <p
                 v-if="parsedRefreshTokenCount > 1"
@@ -174,6 +175,38 @@
               >
                 {{ t('admin.accounts.oauth.batchCreateAccounts', { count: parsedRefreshTokenCount }) }}
               </p>
+              <div v-if="credentialImport" class="mt-2 space-y-2" data-testid="oauth-credential-import">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-testid="oauth-credential-import-file"
+                    @click="credentialFileInput?.click()"
+                  >
+                    <Icon name="upload" size="sm" class="mr-1" />
+                    {{ t('admin.accounts.oauth.credentialImport.fromFile') }}
+                  </button>
+                  <input
+                    ref="credentialFileInput"
+                    type="file"
+                    accept=".json,.txt,application/json,text/plain"
+                    multiple
+                    class="hidden"
+                    @change="handleCredentialFiles"
+                  />
+                  <span
+                    v-if="credentialParseNote"
+                    class="text-xs"
+                    :class="credentialParse?.status === 'invalid' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'"
+                    data-testid="oauth-credential-import-note"
+                  >
+                    {{ credentialParseNote }}
+                  </span>
+                </div>
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.accounts.oauth.credentialImport.formats') }}
+                </p>
+              </div>
             </div>
 
             <!-- Error Message -->
@@ -190,7 +223,7 @@
             <button
               type="button"
               class="btn btn-primary w-full"
-              :disabled="loading || !refreshTokenInput.trim()"
+              :disabled="loading || !refreshTokenInput.trim() || (credentialImport && parsedRefreshTokenCount === 0)"
               @click="handleValidateRefreshToken"
             >
               <svg
@@ -901,6 +934,12 @@ import Icon from '@/components/icons/Icon.vue'
 import type { AddMethod, AuthInputMethod } from '@/composables/useAccountOAuth'
 import type { AccountPlatform } from '@/types'
 import { adminAPI } from '@/api/admin'
+import {
+  GOOGLE_CREDENTIAL_MAX_BATCH,
+  mergeCredentialFileTexts,
+  parseGoogleCredentialInput,
+  type GoogleCredentialParseResult
+} from '@/utils/googleCredentialImport'
 
 interface Props {
   addMethod: AddMethod
@@ -932,6 +971,8 @@ interface Props {
   initialEmailPassword?: string
   platform?: AccountPlatform // Platform type for different UI/text
   showProjectId?: boolean // New prop to control project ID visibility
+  /** Google 系凭据导入：RT 输入框同时接受 JSON（oauth_creds.json / 管理工具导出）并支持从文件导入。 */
+  credentialImport?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -957,7 +998,8 @@ const props = withDefaults(defineProps<Props>(), {
   initialInputMethod: 'manual',
   initialEmailPassword: '',
   platform: 'anthropic',
-  showProjectId: true
+  showProjectId: true,
+  credentialImport: false
 })
 
 const emit = defineEmits<{
@@ -1072,8 +1114,44 @@ const parsedKeyCount = computed(() => {
     .filter((k) => k).length
 })
 
+// Google 系凭据导入的解析结果（仅 credentialImport 模式）
+const credentialParse = computed<GoogleCredentialParseResult | null>(() => {
+  if (!props.credentialImport || !refreshTokenInput.value.trim()) return null
+  return parseGoogleCredentialInput(refreshTokenInput.value)
+})
+
+const credentialParseNote = computed(() => {
+  const parsed = credentialParse.value
+  if (!parsed) return ''
+  if (parsed.status === 'invalid') {
+    return t(`admin.accounts.oauth.credentialImport.errors.${parsed.reason}`, { max: GOOGLE_CREDENTIAL_MAX_BATCH })
+  }
+  return t('admin.accounts.oauth.credentialImport.summary', {
+    count: parsed.entries.length,
+    duplicates: parsed.duplicates,
+    skipped: parsed.skipped
+  })
+})
+
+const credentialFileInput = ref<HTMLInputElement | null>(null)
+
+const handleCredentialFiles = async (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const files = Array.from(target.files ?? [])
+  target.value = ''
+  if (files.length === 0) return
+  const texts = await Promise.all(files.map((file) => file.text()))
+  const merged = mergeCredentialFileTexts(texts)
+  const existing = refreshTokenInput.value.trim()
+  refreshTokenInput.value = existing ? mergeCredentialFileTexts([existing, merged]) : merged
+}
+
 // Computed: count of refresh tokens entered
 const parsedRefreshTokenCount = computed(() => {
+  if (props.credentialImport) {
+    const parsed = credentialParse.value
+    return parsed?.status === 'ready' ? parsed.entries.length : 0
+  }
   return refreshTokenInput.value
     .split('\n')
     .map((rt) => rt.trim())

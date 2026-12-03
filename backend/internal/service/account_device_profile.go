@@ -21,6 +21,9 @@ import (
 //   - Antigravity（oauth / setup-token）：固定官方 ClientMetadata.platform
 //     （DARWIN_ARM64 / DARWIN_AMD64 / LINUX_ARM64 / LINUX_AMD64 / WINDOWS_AMD64），
 //     出站 User-Agent 为 antigravity/<当前版本> <goos>/<goarch>。未配置时仍是 windows/amd64。
+//   - Gemini（oauth，Code Assist / Google One）：固定官方 Gemini CLI 的 Node process.platform / arch，
+//     出站 User-Agent 为 GeminiCLI-tui/<当前版本>/<模型> (<platform>; <arch>; terminal) ...；
+//     未配置时按账号确定性派生（见 Account.GeminiCLIDevice）。
 //   - Codex（openai oauth / setup-token）：沿用既有 credentials.user_agent，只贡献
 //     客户端名与 OS / 架构 / 终端段（见 resolveCodexOutboundIdentity）。
 //
@@ -59,7 +62,15 @@ func IsDeviceProfileEligible(platform, accountType string) bool {
 	if accountType != AccountTypeOAuth && accountType != AccountTypeSetupToken {
 		return false
 	}
+	if platform == PlatformGemini {
+		return accountType == AccountTypeOAuth
+	}
 	return platform == PlatformAnthropic || platform == PlatformOpenAI || platform == PlatformAntigravity
+}
+
+// devicePinsOSArch 报告平台是否以 device_os / device_arch 钉设备（UA 由这对值派生）。
+func devicePinsOSArch(platform string) bool {
+	return platform == PlatformAnthropic || platform == PlatformAntigravity || platform == PlatformGemini
 }
 
 // ClaudeDeviceProfile 返回 Claude OAuth / setup-token 账号配置的设备画像；
@@ -141,7 +152,7 @@ func NormalizeDeviceProfileCredentials(platform, accountType string, prev, next 
 	}
 	knownPlatform := platform != ""
 	eligible := IsDeviceProfileEligible(platform, accountType)
-	allowsDeviceOSArch := eligible && (platform == PlatformAnthropic || platform == PlatformAntigravity)
+	allowsDeviceOSArch := eligible && devicePinsOSArch(platform)
 
 	ua, present, err := deviceProfileCredentialString(next, credKeyDeviceUserAgent)
 	if err != nil {
@@ -178,7 +189,7 @@ func NormalizeDeviceProfileCredentials(platform, accountType string, prev, next 
 		}
 		if knownPlatform && !allowsDeviceOSArch {
 			return infraerrors.Newf(http.StatusBadRequest, deviceProfileErrorCode,
-				"%s is only supported for Claude or Antigravity OAuth / setup-token accounts", field.key)
+				"%s is only supported for Claude / Antigravity / Gemini OAuth accounts", field.key)
 		}
 		canonical := canonicalDeviceValue(value, field.allowed)
 		if canonical == "" {
@@ -214,6 +225,9 @@ func validateDeviceUserAgent(platform, accountType, ua string) error {
 	case platform == PlatformAntigravity && IsDeviceProfileEligible(platform, accountType):
 		return infraerrors.New(http.StatusBadRequest, deviceProfileErrorCode,
 			"Antigravity accounts pin device_os and device_arch; user_agent is derived and cannot be set")
+	case platform == PlatformGemini && IsDeviceProfileEligible(platform, accountType):
+		return infraerrors.New(http.StatusBadRequest, deviceProfileErrorCode,
+			"Gemini OAuth accounts pin device_os and device_arch; user_agent is derived and cannot be set")
 	case platform == PlatformOpenAI && IsDeviceProfileEligible(platform, accountType):
 		_, paired, ok := openai.PairCodexClientIdentity(ua)
 		if !ok || openai.SetCodexUserAgentVersion(paired, CodexCanonicalClientVersion()) == "" {
@@ -316,7 +330,7 @@ func GenerateDeviceProfile(platform string) (DeviceProfile, error) {
 	case PlatformAnthropic:
 		shape := pickWeightedDevice(claudeDeviceShapes)
 		return DeviceProfile{OS: shape.os, Arch: shape.arch}, nil
-	case PlatformAntigravity:
+	case PlatformAntigravity, PlatformGemini:
 		shape := pickWeightedDevice(claudeDeviceShapes)
 		return DeviceProfile{OS: shape.os, Arch: shape.arch}, nil
 	case PlatformOpenAI:
@@ -343,7 +357,7 @@ func allDeviceProfiles(platform string) []DeviceProfile {
 		for _, c := range claudeDeviceShapes {
 			out = append(out, DeviceProfile{OS: c.value.os, Arch: c.value.arch})
 		}
-	case PlatformAntigravity:
+	case PlatformAntigravity, PlatformGemini:
 		for _, c := range claudeDeviceShapes {
 			out = append(out, DeviceProfile{OS: c.value.os, Arch: c.value.arch})
 		}
@@ -368,7 +382,7 @@ func allDeviceProfiles(platform string) []DeviceProfile {
 // 空串即清除）。Codex 账号的 device_os / device_arch 不参与出站，不写。
 func deviceProfileCredentialUpdates(platform string, p DeviceProfile) map[string]any {
 	updates := map[string]any{credKeyDeviceUserAgent: p.UserAgent}
-	if platform == PlatformAnthropic || platform == PlatformAntigravity {
+	if devicePinsOSArch(platform) {
 		updates[credKeyDeviceOS] = p.OS
 		updates[credKeyDeviceArch] = p.Arch
 	}
@@ -424,7 +438,7 @@ func withAntigravityDevice(ctx context.Context, account *Account) context.Contex
 }
 
 func validateAntigravityDevicePair(platform, accountType string, next map[string]any) error {
-	if platform != PlatformAntigravity || !IsDeviceProfileEligible(platform, accountType) || next == nil {
+	if (platform != PlatformAntigravity && platform != PlatformGemini) || !IsDeviceProfileEligible(platform, accountType) || next == nil {
 		return nil
 	}
 	_, osPresent, err := deviceProfileCredentialString(next, credKeyDeviceOS)
@@ -445,7 +459,7 @@ func validateAntigravityDevicePair(platform, accountType string, next map[string
 	}
 	if _, _, enumName := antigravityGoDevice(osName, arch); enumName == "" {
 		return infraerrors.New(http.StatusBadRequest, deviceProfileErrorCode,
-			"Antigravity device_os and device_arch must be one of MacOS/arm64, MacOS/x64, Linux/arm64, Linux/x64, Windows/x64")
+			"device_os and device_arch must be one of MacOS/arm64, MacOS/x64, Linux/arm64, Linux/x64, Windows/x64")
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -51,18 +50,14 @@ func (c *geminiOAuthClient) ExchangeCode(ctx context.Context, oauthType, code, c
 		return nil, err
 	}
 
-	formData := url.Values{}
-	formData.Set("grant_type", "authorization_code")
-	formData.Set("client_id", oauthCfg.ClientID)
-	formData.Set("client_secret", oauthCfg.ClientSecret)
-	formData.Set("code", code)
-	formData.Set("code_verifier", codeVerifier)
-	formData.Set("redirect_uri", redirectURI)
+	// 与 gemini-cli（google-auth-library）同形：字段顺序、URLSearchParams 编码与请求头。
+	form := geminicli.ExchangeCodeForm(code, codeVerifier, redirectURI, oauthCfg.ClientID, oauthCfg.ClientSecret)
 
 	var tokenResp geminicli.TokenResponse
 	resp, err := client.R().
 		SetContext(ctx).
-		SetFormDataFromValues(formData).
+		SetHeaders(geminicli.OAuthTokenHeaders(geminicli.DeviceFromContext(ctx))).
+		SetBodyString(form).
 		SetSuccessResult(&tokenResp).
 		Post(c.tokenURL)
 	if err != nil {
@@ -96,16 +91,13 @@ func (c *geminiOAuthClient) RefreshToken(ctx context.Context, oauthType, refresh
 		return nil, err
 	}
 
-	formData := url.Values{}
-	formData.Set("grant_type", "refresh_token")
-	formData.Set("refresh_token", refreshToken)
-	formData.Set("client_id", oauthCfg.ClientID)
-	formData.Set("client_secret", oauthCfg.ClientSecret)
+	form := geminicli.RefreshTokenForm(refreshToken, oauthCfg.ClientID, oauthCfg.ClientSecret)
 
 	var tokenResp geminicli.TokenResponse
 	resp, err := client.R().
 		SetContext(ctx).
-		SetFormDataFromValues(formData).
+		SetHeaders(geminicli.OAuthTokenHeaders(geminicli.DeviceFromContext(ctx))).
+		SetBodyString(form).
 		SetSuccessResult(&tokenResp).
 		Post(c.tokenURL)
 	if err != nil {

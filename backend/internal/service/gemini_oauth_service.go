@@ -203,6 +203,8 @@ type GeminiTokenInfo struct {
 	OAuthType    string         `json:"oauth_type,omitempty"` // "code_assist" 或 "ai_studio"
 	TierID       string         `json:"tier_id,omitempty"`    // Canonical tier id (e.g. google_one_free, gcp_standard, aistudio_free)
 	Extra        map[string]any `json:"extra,omitempty"`      // Drive metadata
+	// Email 仅在 refresh token 导入时返回（userinfo），供前端给账号命名；不写入凭据。
+	Email string `json:"email,omitempty"`
 }
 
 // validateTierID validates tier_id format and length
@@ -509,6 +511,22 @@ func (s *GeminiOAuthService) ExchangeCode(ctx context.Context, input *GeminiExch
 	sessionProjectID := strings.TrimSpace(session.ProjectID)
 	s.sessionStore.Delete(input.SessionID)
 
+	fallbackTierID := canonicalGeminiTierIDForOAuthType(oauthType, input.TierID)
+	if fallbackTierID == "" {
+		fallbackTierID = canonicalGeminiTierIDForOAuthType(oauthType, session.TierID)
+	}
+	result, err := s.resolveGeminiTokenInfo(ctx, tokenResp, oauthType, sessionProjectID, fallbackTierID, proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] ========== ExchangeCode END ==========")
+	return result, nil
+}
+
+// resolveGeminiTokenInfo 在拿到 token 之后识别账号类型：按 oauth_type 取 project_id（loadCodeAssist / onboardUser /
+// Cloud Resource Manager）与 tier（Code Assist tier / Google One Drive 容量），组装 GeminiTokenInfo。
+// 授权码交换与 refresh token 导入共用这一段，保证两种添加方式得到的账号形态一致。
+func (s *GeminiOAuthService) resolveGeminiTokenInfo(ctx context.Context, tokenResp *geminicli.TokenResponse, oauthType, projectID, fallbackTierID, proxyURL string) (*GeminiTokenInfo, error) {
 	// 计算过期时间：减去 5 分钟安全时间窗口（考虑网络延迟和时钟偏差）
 	// 同时设置下界保护，防止 expires_in 过小导致过去时间（引发刷新风暴）
 	const safetyWindow = 300 // 5 minutes
@@ -519,12 +537,8 @@ func (s *GeminiOAuthService) ExchangeCode(ctx context.Context, input *GeminiExch
 		expiresAt = minExpiresAt
 	}
 
-	projectID := sessionProjectID
+	projectID = strings.TrimSpace(projectID)
 	var tierID string
-	fallbackTierID := canonicalGeminiTierIDForOAuthType(oauthType, input.TierID)
-	if fallbackTierID == "" {
-		fallbackTierID = canonicalGeminiTierIDForOAuthType(oauthType, session.TierID)
-	}
 
 	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] ========== Account Type Detection START ==========")
 	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] OAuth Type: %s", oauthType)
@@ -639,7 +653,6 @@ func (s *GeminiOAuthService) ExchangeCode(ctx context.Context, input *GeminiExch
 					"drive_tier_updated_at": time.Now().Format(time.RFC3339),
 				},
 			}
-			logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] ========== ExchangeCode END (google_one with storage info) ==========")
 			return tokenInfo, nil
 		}
 
@@ -669,7 +682,6 @@ func (s *GeminiOAuthService) ExchangeCode(ctx context.Context, input *GeminiExch
 		OAuthType:    oauthType,
 	}
 	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] Final result - OAuth Type: %s, Project ID: %s, Tier ID: %s", result.OAuthType, result.ProjectID, result.TierID)
-	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] ========== ExchangeCode END ==========")
 	return result, nil
 }
 
@@ -735,6 +747,8 @@ func (s *GeminiOAuthService) RefreshAccountToken(ctx context.Context, account *A
 	if account.Platform != PlatformGemini || account.Type != AccountTypeOAuth {
 		return nil, fmt.Errorf("account is not a Gemini OAuth account")
 	}
+	// Code Assist 管理请求（loadCodeAssist / onboardUser）沿用账号的出站设备指纹。
+	ctx = withGeminiCLIDevice(ctx, account)
 
 	refreshToken := account.GetCredential("refresh_token")
 	if strings.TrimSpace(refreshToken) == "" {
@@ -968,13 +982,10 @@ func (s *GeminiOAuthService) fetchProjectID(ctx context.Context, accessToken, pr
 	// 未检测到 currentTier/paidTier，视为新用户，继续调用 onboardUser
 	logger.LegacyPrintf("service.gemini_oauth", "[GeminiOAuth] No currentTier/paidTier found, proceeding with onboardUser (tierID: %s)", tierID)
 
+	// 官方 gemini-cli：free-tier 不带项目；其余 tier 在未指定 GOOGLE_CLOUD_PROJECT 时同样只有 coreClientMetadata。
 	req := &geminicli.OnboardUserRequest{
-		TierID: tierID,
-		Metadata: geminicli.LoadCodeAssistMetadata{
-			IDEType:    "ANTIGRAVITY",
-			Platform:   "PLATFORM_UNSPECIFIED",
-			PluginType: "GEMINI",
-		},
+		TierID:   tierID,
+		Metadata: geminicli.CoreClientMetadata(""),
 	}
 
 	maxAttempts := 5
@@ -1036,7 +1047,9 @@ func fetchProjectIDFromResourceManager(ctx context.Context, accessToken, proxyUR
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("User-Agent", geminicli.GeminiCLIUserAgent)
+	device := geminicli.DeviceFromContext(ctx)
+	req.Header.Set("User-Agent", geminicli.UserAgent(geminicli.DefaultUserAgentModel, device))
+	req.Header.Set("X-Goog-Api-Client", geminicli.APIClientHeader(device))
 
 	client, err := httpclient.GetClient(httpclient.Options{
 		ProxyURL:           strings.TrimSpace(proxyURL),

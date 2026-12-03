@@ -282,7 +282,12 @@ func TestGenerateDeviceProfile(t *testing.T) {
 		require.Greater(t, len(seen), 20, "generator must produce diverse devices")
 	})
 
-	_, err := GenerateDeviceProfile(PlatformGemini)
+	gp, err := GenerateDeviceProfile(PlatformGemini)
+	require.NoError(t, err)
+	require.Empty(t, gp.UserAgent)
+	require.NotEmpty(t, gp.OS)
+
+	_, err = GenerateDeviceProfile(PlatformGrok)
 	requireApplicationErrorReason(t, err, deviceProfileErrorCode)
 }
 
@@ -319,7 +324,7 @@ func TestGenerateDistinctDeviceProfiles(t *testing.T) {
 		_, err = GenerateDistinctDeviceProfiles(PlatformOpenAI, count)
 		requireApplicationErrorReason(t, err, deviceProfileErrorCode)
 	}
-	_, err = GenerateDistinctDeviceProfiles(PlatformGemini, 2)
+	_, err = GenerateDistinctDeviceProfiles(PlatformGrok, 2)
 	requireApplicationErrorReason(t, err, deviceProfileErrorCode)
 }
 

@@ -50,7 +50,15 @@ func TestRandomDeviceProfileHandler(t *testing.T) {
 	ua, _ := data["user_agent"].(string)
 	require.True(t, strings.HasPrefix(ua, "codex_cli_rs/"), ua)
 
+	// Gemini OAuth 钉 Gemini CLI 的系统 / 架构，UA 由网关派生。
 	code, body = serveDeviceProfile(router, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/device-profile/random?platform=gemini", nil))
+	require.Equal(t, http.StatusOK, code)
+	data, ok = body["data"].(map[string]any)
+	require.True(t, ok)
+	require.NotEmpty(t, data["device_os"])
+	require.Equal(t, "", data["user_agent"])
+
+	code, body = serveDeviceProfile(router, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/device-profile/random?platform=grok", nil))
 	require.Equal(t, http.StatusBadRequest, code)
 	require.Equal(t, "INVALID_DEVICE_PROFILE", body["reason"])
 }
@@ -86,7 +94,7 @@ func TestRandomDeviceProfilesHandler(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, profiles, 1)
 
-	for _, query := range []string{"platform=openai&count=0", "platform=openai&count=1001", "platform=openai&count=x", "platform=gemini&count=2"} {
+	for _, query := range []string{"platform=openai&count=0", "platform=openai&count=1001", "platform=openai&count=x", "platform=grok&count=2"} {
 		code, _ = get(query)
 		require.Equal(t, http.StatusBadRequest, code, query)
 	}

@@ -5,15 +5,29 @@ import (
 	"encoding/json"
 )
 
-// LoadCodeAssistRequest matches done-hub's internal Code Assist call.
+// LoadCodeAssistRequest 与官方 gemini-cli setupUser 的 loadCodeAssist 请求同形：
+// 未指定 GCP 项目时只有 metadata；指定项目时为 {cloudaicompanionProject, metadata{..., duetProject}}。
 type LoadCodeAssistRequest struct {
-	Metadata LoadCodeAssistMetadata `json:"metadata"`
+	CloudAICompanionProject string                 `json:"cloudaicompanionProject,omitempty"`
+	Metadata                LoadCodeAssistMetadata `json:"metadata"`
 }
 
 type LoadCodeAssistMetadata struct {
-	IDEType    string `json:"ideType"`
-	Platform   string `json:"platform"`
-	PluginType string `json:"pluginType"`
+	IDEType     string `json:"ideType"`
+	Platform    string `json:"platform"`
+	PluginType  string `json:"pluginType"`
+	DuetProject string `json:"duetProject,omitempty"`
+}
+
+// CoreClientMetadata 返回官方 gemini-cli 的 coreClientMetadata（ideType / platform 均为 UNSPECIFIED）；
+// project 非空时附带 duetProject。
+func CoreClientMetadata(project string) LoadCodeAssistMetadata {
+	return LoadCodeAssistMetadata{
+		IDEType:     "IDE_UNSPECIFIED",
+		Platform:    "PLATFORM_UNSPECIFIED",
+		PluginType:  "GEMINI",
+		DuetProject: project,
+	}
 }
 
 type TierInfo struct {
@@ -66,9 +80,11 @@ type AllowedTier struct {
 	IsDefault bool   `json:"isDefault,omitempty"`
 }
 
+// OnboardUserRequest 与官方同形：free-tier 不带 cloudaicompanionProject，其余 tier 带项目与 duetProject。
 type OnboardUserRequest struct {
-	TierID   string                 `json:"tierId"`
-	Metadata LoadCodeAssistMetadata `json:"metadata"`
+	TierID                  string                 `json:"tierId"`
+	CloudAICompanionProject string                 `json:"cloudaicompanionProject,omitempty"`
+	Metadata                LoadCodeAssistMetadata `json:"metadata"`
 }
 
 type OnboardUserResponse struct {

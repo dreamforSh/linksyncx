@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"strings"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -70,6 +72,8 @@ func (h *AntigravityOAuthHandler) ExchangeCode(c *gin.Context) {
 type AntigravityRefreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token" binding:"required"`
 	ProxyID      *int64 `json:"proxy_id"`
+	// ProjectID 可选：导入文件（如 Antigravity Manager 导出）自带的项目，自动探测失败时使用。
+	ProjectID string `json:"project_id"`
 }
 
 // RefreshToken validates an Antigravity refresh token and returns full token info
@@ -86,6 +90,25 @@ func (h *AntigravityOAuthHandler) RefreshToken(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if projectID := strings.TrimSpace(req.ProjectID); tokenInfo.ProjectID == "" && isPlausibleGCPProjectID(projectID) {
+		tokenInfo.ProjectID = projectID
+		tokenInfo.ProjectIDMissing = false
+	}
 
 	response.Success(c, tokenInfo)
+}
+
+// isPlausibleGCPProjectID 粗校验导入文件带来的项目 ID（字母数字、连字符、点、冒号，最长 128）。
+func isPlausibleGCPProjectID(projectID string) bool {
+	if projectID == "" || len(projectID) > 128 {
+		return false
+	}
+	for i := 0; i < len(projectID); i++ {
+		c := projectID[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == ':' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
 }

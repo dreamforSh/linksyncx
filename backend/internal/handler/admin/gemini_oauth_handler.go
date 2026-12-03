@@ -144,3 +144,34 @@ func deriveGeminiRedirectURI(c *gin.Context) string {
 
 	return fmt.Sprintf("%s://%s/auth/callback", scheme, host)
 }
+
+// GeminiRefreshTokenRequest 是 refresh token 导入请求（前端可从 oauth_creds.json 等文件解析出字段）。
+type GeminiRefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token" binding:"required"`
+	OAuthType    string `json:"oauth_type"`
+	ProjectID    string `json:"project_id"`
+	TierID       string `json:"tier_id"`
+	ProxyID      *int64 `json:"proxy_id"`
+}
+
+// RefreshToken 校验 Gemini refresh token 并返回完整 token 信息（含 project_id / tier / email）。
+// POST /api/v1/admin/gemini/oauth/refresh-token
+func (h *GeminiOAuthHandler) RefreshToken(c *gin.Context) {
+	var req GeminiRefreshTokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	tokenInfo, err := h.geminiOAuthService.ValidateRefreshToken(c.Request.Context(), &service.GeminiRefreshTokenInput{
+		RefreshToken: req.RefreshToken,
+		OAuthType:    req.OAuthType,
+		ProjectID:    req.ProjectID,
+		TierID:       req.TierID,
+		ProxyID:      req.ProxyID,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, tokenInfo)
+}

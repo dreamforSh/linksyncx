@@ -56,10 +56,12 @@ export async function exchangeCode(
 
 export async function refreshAntigravityToken(
   refreshToken: string,
-  proxyId?: number | null
+  proxyId?: number | null,
+  projectId?: string
 ): Promise<AntigravityTokenInfo> {
   const payload: Record<string, any> = { refresh_token: refreshToken }
   if (proxyId) payload.proxy_id = proxyId
+  if (projectId?.trim()) payload.project_id = projectId.trim()
   
   const { data } = await apiClient.post<AntigravityTokenInfo>(
     '/admin/antigravity/oauth/refresh-token',
