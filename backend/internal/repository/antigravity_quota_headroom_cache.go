@@ -77,3 +77,25 @@ func (c *antigravityQuotaHeadroomCache) GetAntigravityModelEnums(ctx context.Con
 	}
 	return raw, err
 }
+
+func antigravityUsageKey(accountID int64) string {
+	return fmt.Sprintf("antigravity:usage:%d", accountID)
+}
+
+func (c *antigravityQuotaHeadroomCache) SetAntigravityUsage(ctx context.Context, accountID int64, payload []byte, ttl time.Duration) error {
+	if c == nil || c.rdb == nil || accountID <= 0 {
+		return nil
+	}
+	return c.rdb.Set(ctx, antigravityUsageKey(accountID), payload, ttl).Err()
+}
+
+func (c *antigravityQuotaHeadroomCache) GetAntigravityUsage(ctx context.Context, accountID int64) ([]byte, error) {
+	if c == nil || c.rdb == nil || accountID <= 0 {
+		return nil, nil
+	}
+	raw, err := c.rdb.Get(ctx, antigravityUsageKey(accountID)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	return raw, err
+}

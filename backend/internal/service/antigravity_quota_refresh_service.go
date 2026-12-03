@@ -41,6 +41,56 @@ type AntigravityQuotaHeadroomCache interface {
 	// 生成请求的 labels.model_enum 依赖它。
 	SetAntigravityModelEnums(ctx context.Context, payload []byte, ttl time.Duration) error
 	GetAntigravityModelEnums(ctx context.Context) ([]byte, error)
+	// 完整额度信息（账号列表的额度单元格）：一个实例查过上游后，其它实例在 TTL 内直接复用。
+	SetAntigravityUsage(ctx context.Context, accountID int64, payload []byte, ttl time.Duration) error
+	GetAntigravityUsage(ctx context.Context, accountID int64) ([]byte, error)
+}
+
+type sharedAntigravityUsage struct {
+	FetchedAt time.Time  `json:"fetched_at"`
+	Usage     *UsageInfo `json:"usage"`
+}
+
+// storeSharedAntigravityUsage 异步把一次成功的额度查询写进 Redis（TTL 与进程内缓存一致）。
+func storeSharedAntigravityUsage(accountID int64, usage *UsageInfo, fetchedAt time.Time) {
+	svc := antigravityQuotaHeadroomPublisher.Load()
+	if svc == nil || svc.cache == nil || usage == nil || usage.Error != "" || usage.NeedsReauth {
+		return
+	}
+	payload, err := json.Marshal(sharedAntigravityUsage{FetchedAt: fetchedAt, Usage: usage})
+	if err != nil {
+		return
+	}
+	ttl := antigravityCacheTTL(usage)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := svc.cache.SetAntigravityUsage(ctx, accountID, payload, ttl); err != nil {
+			slog.Debug("antigravity_usage_share_failed", "account_id", accountID, "error", err)
+		}
+	}()
+}
+
+// loadSharedAntigravityUsage 读取其它实例共享的额度信息；返回值与查询时间，过期或缺失时 ok=false。
+func loadSharedAntigravityUsage(ctx context.Context, accountID int64) (*UsageInfo, time.Time, bool) {
+	svc := antigravityQuotaHeadroomPublisher.Load()
+	if svc == nil || svc.cache == nil {
+		return nil, time.Time{}, false
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	payload, err := svc.cache.GetAntigravityUsage(readCtx, accountID)
+	if err != nil || len(payload) == 0 {
+		return nil, time.Time{}, false
+	}
+	var shared sharedAntigravityUsage
+	if err := json.Unmarshal(payload, &shared); err != nil || shared.Usage == nil {
+		return nil, time.Time{}, false
+	}
+	if time.Since(shared.FetchedAt) >= antigravityCacheTTL(shared.Usage) {
+		return nil, time.Time{}, false
+	}
+	return shared.Usage, shared.FetchedAt, true
 }
 
 // antigravityModelEnumsTTL 覆盖多个刷新周期；leader 每轮刷新都会续期。
@@ -183,6 +233,24 @@ func (s *AntigravityQuotaRefreshService) Start() {
 		s.wg.Add(1)
 		go s.loop(s.interval, s.refreshAll)
 	}
+	s.wg.Add(1)
+	go s.loop(antigravityStickyStatsInterval, logAntigravityStickyStats)
+}
+
+// antigravityStickyStatsInterval 是粘性命中率汇总日志的间隔。
+const antigravityStickyStatsInterval = 5 * time.Minute
+
+// logAntigravityStickyStats 打印粘性会话命中率与各迁移原因计数（自进程启动累计）。
+func logAntigravityStickyStats(context.Context) {
+	snap := SnapshotAntigravitySticky()
+	if snap.Total == 0 {
+		return
+	}
+	args := []any{"hit_rate", snap.HitRate, "hits", snap.Hits, "total", snap.Total}
+	for reason, n := range snap.Counts {
+		args = append(args, reason, n)
+	}
+	slog.Info("antigravity_sticky_stats", args...)
 }
 
 // Stop 停止后台循环。

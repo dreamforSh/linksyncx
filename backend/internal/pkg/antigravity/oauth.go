@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -154,6 +155,12 @@ func GetUserAgentForContext(ctx context.Context) string {
 //
 // os_type / arch 取 GOOS / GOARCH，cl 是该版本 language server 的构建 changelist。
 func formatAntigravityUserAgent(version, goos, goarch string) string {
+	key := userAgentMemoKey{version: version, goos: goos, goarch: goarch, fallback: defaultUserAgentVersion, cl: defaultBuildChangelist}
+	if cached, ok := userAgentMemo.Load(key); ok {
+		if ua, ok := cached.(string); ok {
+			return ua
+		}
+	}
 	if goos == "" || goarch == "" {
 		goos, goarch = "windows", "amd64"
 	}
@@ -161,8 +168,26 @@ func formatAntigravityUserAgent(version, goos, goarch string) string {
 	if normalized == "" {
 		normalized = defaultUserAgentVersion
 	}
-	return fmt.Sprintf("antigravity/hub/%s (aidev_client; os_type=%s; arch=%s; cl=%s)", normalized, goos, goarch, buildChangelistForVersion(normalized))
+	ua := fmt.Sprintf("antigravity/hub/%s (aidev_client; os_type=%s; arch=%s; cl=%s)", normalized, goos, goarch, buildChangelistForVersion(normalized))
+	// 组合只有「版本 × 5 种设备」；每个上游请求都会构造 UA，缓存掉两次正则与 Sprintf。数量设上限防止异常输入撑大。
+	if userAgentMemoSize.Load() < userAgentMemoLimit {
+		if _, loaded := userAgentMemo.LoadOrStore(key, ua); !loaded {
+			userAgentMemoSize.Add(1)
+		}
+	}
+	return ua
 }
+
+type userAgentMemoKey struct {
+	version, goos, goarch, fallback, cl string
+}
+
+const userAgentMemoLimit = 256
+
+var (
+	userAgentMemo     sync.Map // userAgentMemoKey -> string
+	userAgentMemoSize atomic.Int64
+)
 
 // knownBuildChangelists 是已实抓版本的 language server 构建号（language_server.exe -stamp 的 "Built at CL"）。
 var knownBuildChangelists = map[string]string{

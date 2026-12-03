@@ -134,11 +134,14 @@ func (p *AntigravityTokenProvider) GetAccessToken(ctx context.Context, account *
 
 	// Backfill project_id online when missing, with cooldown to avoid hammering.
 	if strings.TrimSpace(account.GetCredential("project_id")) == "" && p.antigravityOAuthService != nil {
-		if p.shouldAttemptBackfill(account.ID) {
-			p.markBackfillAttempted(account.ID)
+		// 原子领取冷却窗口：并发的多个请求只有一个去回填，其余直接继续（原来先查后写，并发时会一起回填）。
+		if p.claimBackfill(account.ID) {
 			if projectID, err := p.antigravityOAuthService.FillProjectID(ctx, account, accessToken); err == nil && projectID != "" {
-				account.Credentials["project_id"] = projectID
-				if updateErr := persistAccountCredentials(ctx, p.accountRepo, account, account.Credentials); updateErr != nil {
+				// 写入副本：账号快照的 Credentials 可能与调度缓存母本及其它请求共享，原地写会并发写 map。
+				credentials := shallowCopyMap(account.Credentials)
+				credentials["project_id"] = projectID
+				account.Credentials = credentials
+				if updateErr := persistAccountCredentials(ctx, p.accountRepo, account, credentials); updateErr != nil {
 					slog.Warn("antigravity_project_id_backfill_persist_failed",
 						"account_id", account.ID,
 						"error", updateErr,
@@ -175,16 +178,6 @@ func (p *AntigravityTokenProvider) GetAccessToken(ctx context.Context, account *
 	}
 
 	return accessToken, nil
-}
-
-// shouldAttemptBackfill checks backfill cooldown.
-func (p *AntigravityTokenProvider) shouldAttemptBackfill(accountID int64) bool {
-	if v, ok := p.backfillCooldown.Load(accountID); ok {
-		if lastAttempt, ok := v.(time.Time); ok {
-			return time.Since(lastAttempt) > antigravityBackfillCooldown
-		}
-	}
-	return true
 }
 
 // markTempUnschedulable 在请求路径上 token 刷新失败时标记账号临时不可调度。
@@ -226,8 +219,21 @@ func (p *AntigravityTokenProvider) markTempUnschedulable(account *Account, refre
 	}
 }
 
-func (p *AntigravityTokenProvider) markBackfillAttempted(accountID int64) {
-	p.backfillCooldown.Store(accountID, time.Now())
+// claimBackfill 原子地领取一次回填机会：冷却期内已有人尝试过则返回 false。
+func (p *AntigravityTokenProvider) claimBackfill(accountID int64) bool {
+	now := time.Now()
+	for {
+		previous, loaded := p.backfillCooldown.LoadOrStore(accountID, now)
+		if !loaded {
+			return true
+		}
+		if last, ok := previous.(time.Time); ok && time.Since(last) <= antigravityBackfillCooldown {
+			return false
+		}
+		if p.backfillCooldown.CompareAndSwap(accountID, previous, now) {
+			return true
+		}
+	}
 }
 
 func AntigravityTokenCacheKey(account *Account) string {

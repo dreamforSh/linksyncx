@@ -492,6 +492,22 @@ func (s *AntigravityGatewayService) handleClaudeStreamToNonStreaming(c *gin.Cont
 
 // handleClaudeStreamingResponse 处理 Claude 流式响应（Gemini SSE → Claude SSE 转换）
 func (s *AntigravityGatewayService) extractImageInputSize(body []byte) string {
+	// 先用只含 generationConfig.imageConfig.imageSize 的最小结构解码：同样的字段名 / 标签 / 匹配规则，
+	// 但跳过 contents 等大字段的物化。最小结构拿不到非空 imageSize 时，完整解码也不可能返回非空值
+	// （成功的完整解码必然让最小解码看到同一个 imageSize），直接返回空串；拿到非空值时再走原来的完整解码，
+	// 保留「请求其余字段类型不合法时返回空串」的原语义。
+	var probe struct {
+		GenerationConfig *struct {
+			ImageConfig *struct {
+				ImageSize string `json:"imageSize,omitempty"`
+			} `json:"imageConfig,omitempty"`
+		} `json:"generationConfig,omitempty"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil ||
+		probe.GenerationConfig == nil || probe.GenerationConfig.ImageConfig == nil ||
+		strings.TrimSpace(probe.GenerationConfig.ImageConfig.ImageSize) == "" {
+		return ""
+	}
 	var req antigravity.GeminiRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		return ""

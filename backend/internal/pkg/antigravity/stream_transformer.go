@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -502,6 +503,11 @@ func (p *StreamingProcessor) formatEvents(events []apicompat.AnthropicStreamEven
 		}
 	}()
 	for _, event := range events {
+		// 高频事件（文本 / 思考 / 签名增量、块起止）直接按 json.Marshal(map) 的键序拼接，
+		// 字符串值仍交给 json.Marshal 编码：输出与 map 序列化逐字节一致，省掉 map 与反射分配。
+		if appendFastStreamEvent(buf, &event) {
+			continue
+		}
 		data := map[string]any{"type": event.Type}
 		if event.Index != nil {
 			data["index"] = *event.Index
@@ -574,4 +580,95 @@ func (p *StreamingProcessor) formatEvents(events []apicompat.AnthropicStreamEven
 	out := make([]byte, buf.Len())
 	copy(out, buf.Bytes())
 	return out
+}
+
+// appendFastStreamEvent 为高频事件写出与 formatEvents 的 map 序列化完全相同的 SSE 帧。
+// json.Marshal(map) 按键名字典序输出；这里固定使用同样的键序，字符串用 json.Marshal 编码以保持转义一致。
+// 返回 false 表示该事件不走快路径（message_start / message_delta / tool_use 等），由调用方按原逻辑序列化。
+func appendFastStreamEvent(buf *bytes.Buffer, event *apicompat.AnthropicStreamEvent) bool {
+	if event.Index == nil {
+		return false
+	}
+	switch event.Type {
+	case "content_block_delta":
+		delta := event.Delta
+		if delta == nil {
+			return false
+		}
+		var key, value string
+		switch delta.Type {
+		case "text_delta":
+			key, value = "text", delta.Text
+		case "thinking_delta":
+			key, value = "thinking", delta.Thinking
+		case "signature_delta":
+			key, value = "signature", delta.Signature
+		case "input_json_delta":
+			key, value = "partial_json", delta.PartialJSON
+		default:
+			return false
+		}
+		writeStreamEventHeader(buf, event.Type)
+		_, _ = buf.WriteString(`{"delta":{"`)
+		_, _ = buf.WriteString(key)
+		_, _ = buf.WriteString(`":`)
+		writeJSONString(buf, value)
+		_, _ = buf.WriteString(`,"type":`)
+		writeJSONString(buf, delta.Type)
+		_, _ = buf.WriteString(`},"index":`)
+		_, _ = buf.WriteString(strconv.Itoa(*event.Index))
+		_, _ = buf.WriteString(`,"type":"content_block_delta"}`)
+		_, _ = buf.WriteString("\n\n")
+		return true
+	case "content_block_stop":
+		writeStreamEventHeader(buf, event.Type)
+		_, _ = buf.WriteString(`{"index":`)
+		_, _ = buf.WriteString(strconv.Itoa(*event.Index))
+		_, _ = buf.WriteString(`,"type":"content_block_stop"}`)
+		_, _ = buf.WriteString("\n\n")
+		return true
+	case "content_block_start":
+		block := event.ContentBlock
+		if block == nil {
+			return false
+		}
+		switch block.Type {
+		case "text":
+			writeStreamEventHeader(buf, event.Type)
+			_, _ = buf.WriteString(`{"content_block":{"text":`)
+			writeJSONString(buf, block.Text)
+			_, _ = buf.WriteString(`,"type":"text"},"index":`)
+		case "thinking":
+			writeStreamEventHeader(buf, event.Type)
+			_, _ = buf.WriteString(`{"content_block":{"signature":`)
+			writeJSONString(buf, block.Signature)
+			_, _ = buf.WriteString(`,"thinking":`)
+			writeJSONString(buf, block.Thinking)
+			_, _ = buf.WriteString(`,"type":"thinking"},"index":`)
+		default:
+			return false
+		}
+		_, _ = buf.WriteString(strconv.Itoa(*event.Index))
+		_, _ = buf.WriteString(`,"type":"content_block_start"}`)
+		_, _ = buf.WriteString("\n\n")
+		return true
+	}
+	return false
+}
+
+func writeStreamEventHeader(buf *bytes.Buffer, eventType string) {
+	_, _ = buf.WriteString("event: ")
+	_, _ = buf.WriteString(eventType)
+	_, _ = buf.WriteString("\ndata: ")
+}
+
+// writeJSONString 用 json.Marshal 编码字符串（与 map 序列化里的字符串值同一编码器，转义完全一致）。
+func writeJSONString(buf *bytes.Buffer, s string) {
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		// 字符串编码不会失败；保守起见退回空串字面量，调用方不会走到这里。
+		_, _ = buf.WriteString(`""`)
+		return
+	}
+	_, _ = buf.Write(encoded)
 }

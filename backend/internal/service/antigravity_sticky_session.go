@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -65,4 +67,55 @@ func (s *GatewayService) stickySessionTTLForAccountID(ctx context.Context, accou
 		return stickySessionTTL
 	}
 	return s.stickySessionTTLForAccount(account)
+}
+
+// Antigravity 粘性会话命中率统计（进程内计数，后台每 5 分钟打一条汇总日志，并可通过快照读取）。
+//
+//	hit / hit_wait                      命中绑定账号（直接拿到槽位 / 排队等待）
+//	clear_unschedulable                 绑定账号不可调度或模型限流，清掉绑定后迁移
+//	clear_escape_error_rate / _ttft     粘性逃逸：绑定账号持续不健康
+//	miss_gate_check / miss_session_limit 绑定账号本次不满足条件（不清绑定）
+//	miss_not_in_group / excluded        绑定账号不在本分组 / 已在本请求失败
+//	no_binding                          会话还没有绑定（首个请求或 TTL 过期）
+var antigravityStickyCounters sync.Map // reason -> *atomic.Int64
+
+func recordAntigravitySticky(account *Account, groupPlatform, reason string) {
+	if (account == nil || account.Platform != PlatformAntigravity) && groupPlatform != PlatformAntigravity {
+		return
+	}
+	value, _ := antigravityStickyCounters.LoadOrStore(reason, new(atomic.Int64))
+	if counter, ok := value.(*atomic.Int64); ok {
+		counter.Add(1)
+	}
+}
+
+// AntigravityStickySnapshot 是粘性会话统计快照。
+type AntigravityStickySnapshot struct {
+	Counts  map[string]int64 `json:"counts"`
+	Hits    int64            `json:"hits"`
+	Total   int64            `json:"total"`
+	HitRate float64          `json:"hit_rate"`
+}
+
+// SnapshotAntigravitySticky 返回自进程启动以来的粘性会话统计。
+func SnapshotAntigravitySticky() AntigravityStickySnapshot {
+	snap := AntigravityStickySnapshot{Counts: map[string]int64{}}
+	antigravityStickyCounters.Range(func(k, v any) bool {
+		reason, _ := k.(string)
+		counter, ok := v.(*atomic.Int64)
+		if !ok {
+			return true
+		}
+		n := counter.Load()
+		snap.Counts[reason] = n
+		snap.Total += n
+		if reason == "hit" || reason == "hit_wait" {
+			snap.Hits += n
+		}
+		return true
+	})
+	if snap.Total > 0 {
+		snap.HitRate = float64(snap.Hits) / float64(snap.Total)
+	}
+	return snap
 }

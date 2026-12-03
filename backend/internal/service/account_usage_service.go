@@ -1256,10 +1256,14 @@ func (s *AccountUsageService) cachedAntigravityUsage(accountID int64, force bool
 	if !ok || time.Since(cache.timestamp) >= antigravityCacheTTL(cache.usageInfo) {
 		return nil, false
 	}
-	usage := cache.usageInfo
-	// 重新计算 RemainingSeconds，避免返回过时的剩余秒数
-	recalcAntigravityRemainingSeconds(usage)
-	return usage, true
+	// 缓存对象被并发读取共享：在副本上重新计算 RemainingSeconds（原来原地改写共享对象，存在数据竞争）。
+	usage := *cache.usageInfo
+	if usage.FiveHour != nil {
+		fiveHour := *usage.FiveHour
+		usage.FiveHour = &fiveHour
+	}
+	recalcAntigravityRemainingSeconds(&usage)
+	return &usage, true
 }
 
 // getAntigravityUsage 获取 Antigravity 账户额度；force 跳过缓存（仍经 singleflight 合并并发请求）。
@@ -1280,6 +1284,15 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 		// 再次检查缓存（等待期间可能已被填充）
 		if usage, ok := s.cachedAntigravityUsage(account.ID, force); ok {
 			return usage, nil
+		}
+		// 其它实例（或 leader 的后台刷新）刚查过时直接复用 Redis 里的结果，不再各自打上游。
+		if !force {
+			if shared, sharedAt, ok := loadSharedAntigravityUsage(ctx, account.ID); ok {
+				s.cache.antigravityCache.Store(account.ID, &antigravityUsageCache{usageInfo: shared, timestamp: sharedAt})
+				if usage, ok := s.cachedAntigravityUsage(account.ID, false); ok {
+					return usage, nil
+				}
+			}
 		}
 
 		// 使用独立 context，避免调用方 cancel 导致所有共享 flight 的请求失败
@@ -1304,10 +1317,12 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 		// 先于 enrichUsageWithAccountError 记录：额度余量只取上游真实返回，不受账号本地错误标记影响。
 		recordAntigravityQuotaHeadroom(account.ID, fetchResult.UsageInfo, time.Now())
 		enrichUsageWithAccountError(fetchResult.UsageInfo, account)
+		fetchedAt := time.Now()
 		s.cache.antigravityCache.Store(account.ID, &antigravityUsageCache{
 			usageInfo: fetchResult.UsageInfo,
-			timestamp: time.Now(),
+			timestamp: fetchedAt,
 		})
+		storeSharedAntigravityUsage(account.ID, fetchResult.UsageInfo, fetchedAt)
 		return fetchResult.UsageInfo, nil
 	})
 

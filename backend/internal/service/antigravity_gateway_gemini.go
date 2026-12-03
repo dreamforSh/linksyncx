@@ -79,8 +79,9 @@ func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Co
 	case "generateContent", "streamGenerateContent":
 		// ok
 	case "countTokens":
-		// 直接返回空值，不透传上游
-		c.JSON(http.StatusOK, map[string]any{"totalTokens": 0})
+		// Antigravity 客户端不调用 v1internal:countTokens（2.37.0 language server 未引用该接口），不透传上游；
+		// 与 Gemini 平台上游不可用时一致，按文本本地估算，避免客户端拿到 0 误判上下文为空。
+		c.JSON(http.StatusOK, map[string]any{"totalTokens": estimateGeminiCountTokens(body)})
 		return &ForwardResult{
 			RequestID:    "",
 			Usage:        ClaudeUsage{},

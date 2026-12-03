@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
+	"hash"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -267,7 +269,23 @@ func antigravityRuntimeMappingSignature(a *Account) uint64 {
 	}
 	_, _ = h.Write(buf[:])
 
-	if snapshot := a.GetAntigravityModelCatalogSnapshot(); snapshot != nil {
+	// 签名只作 GetModelMapping 的缓存键：必须确定、且在影响映射的内容（同步时间、模型 ID）变化时变化。
+	// 账号快照里的 Extra 通常是数据库 JSON 解出的 map[string]any，这里直接读原始 map，
+	// 不再每次 json.Marshal + Unmarshal 整份目录（一次转发会算 8~12 次签名）；其它形态回退到解码。
+	if raw, ok := antigravityRawSnapshotMap(a.Extra, AntigravityModelCatalogExtraKey); ok {
+		if models, _ := raw["models"].(map[string]any); len(models) > 0 {
+			writeSnapshotSyncedAt(h, raw["synced_at"])
+			ids := make([]string, 0, len(models))
+			for id := range models {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				_, _ = h.Write([]byte{0})
+				_, _ = h.Write([]byte(id))
+			}
+		}
+	} else if snapshot := a.GetAntigravityModelCatalogSnapshot(); snapshot != nil {
 		_, _ = h.Write([]byte(snapshot.SyncedAt))
 		ids := make([]string, 0, len(snapshot.Models))
 		for id := range snapshot.Models {
@@ -279,10 +297,33 @@ func antigravityRuntimeMappingSignature(a *Account) uint64 {
 			_, _ = h.Write([]byte(id))
 		}
 	}
-	if meta := a.GetUpstreamModelMetadataSnapshot(); meta != nil {
+	if raw, ok := antigravityRawSnapshotMap(a.Extra, UpstreamModelMetadataExtraKey); ok {
+		if models, _ := raw["models"].(map[string]any); len(models) > 0 {
+			writeSnapshotSyncedAt(h, raw["synced_at"])
+		}
+	} else if meta := a.GetUpstreamModelMetadataSnapshot(); meta != nil {
 		_, _ = h.Write([]byte(meta.SyncedAt))
 	}
 	return h.Sum64()
+}
+
+// antigravityRawSnapshotMap 返回 Extra 中以原始 map 形式保存的快照。
+func antigravityRawSnapshotMap(extra map[string]any, key string) (map[string]any, bool) {
+	if extra == nil {
+		return nil, false
+	}
+	raw, ok := extra[key].(map[string]any)
+	return raw, ok
+}
+
+func writeSnapshotSyncedAt(h hash.Hash64, value any) {
+	switch v := value.(type) {
+	case string:
+		_, _ = h.Write([]byte(v))
+	case nil:
+	default:
+		_, _ = fmt.Fprint(h, v)
+	}
 }
 
 func bareGeminiModelFromThinkingVariant(modelID string) (string, bool) {
