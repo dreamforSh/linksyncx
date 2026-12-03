@@ -160,6 +160,8 @@ func firstUserMessageText(contents []GeminiContent) string {
 }
 
 type TransformOptions struct {
+	// ClientProfile 客户端形态（cli / app，空视为 cli）：只有 App 形态发送 request.labels（2.37.0 Hub 实抓）。
+	ClientProfile       string
 	EnableIdentityPatch bool
 	// IdentityPatch 可选：自定义注入到 systemInstruction 开头的身份防护提示词；
 	// 为空时使用默认模板（包含 [IDENTITY_PATCH] 及 SYSTEM_PROMPT_BEGIN 标记）。
@@ -319,7 +321,9 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 
 	// 6. 包装为 v1internal 请求：requestId 与 labels 按对话确定性派生（与 2.37.0 Hub 同形）。
 	identity := BuildAgentRequestIdentity(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), targetModel, time.Now())
-	innerRequest.Labels = identity.Labels
+	if NormalizeClientProfile(opts.ClientProfile) == ClientProfileApp {
+		innerRequest.Labels = identity.Labels
+	}
 	v1Req := V1InternalRequest{
 		Project:     projectID,
 		RequestID:   identity.RequestID,

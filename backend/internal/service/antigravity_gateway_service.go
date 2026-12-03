@@ -738,6 +738,7 @@ func (s *AntigravityGatewayService) getClaudeTransformOptionsForAccount(
 	opts.SanitizeSessionID = true
 	opts.ClientSessionHint = extractDownstreamSessionHint(c)
 	if account != nil {
+		opts.ClientProfile = account.AntigravityClientProfile()
 		opts.AccountSessionSeed = antigravityAccountSessionSeed(account)
 		opts.MaskSessionID = account.IsSessionIDMaskingEnabled()
 	}
@@ -1090,13 +1091,14 @@ func prepareGeminiRequestPayload(body []byte, account *Account, clientSessionHin
 	return request, nil
 }
 
-func marshalWrappedV1InternalRequest(projectID, model string, request any) ([]byte, error) {
+func marshalWrappedV1InternalRequest(projectID, model, clientProfile string, request any) ([]byte, error) {
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		return nil, errAntigravityProjectIDRequired
 	}
 	identity := antigravityAgentIdentityForPayload(request, model)
-	if m, ok := request.(map[string]any); ok && identity.Labels != nil {
+	// 只有 App 形态发送 labels（2.37.0 Hub 实抓）；CLI 形态未实抓到生成请求的 labels，不伪造。
+	if m, ok := request.(map[string]any); ok && identity.Labels != nil && antigravity.NormalizeClientProfile(clientProfile) == antigravity.ClientProfileApp {
 		if _, exists := m["labels"]; !exists {
 			m["labels"] = identity.Labels
 		}
@@ -1126,7 +1128,7 @@ func (s *AntigravityGatewayService) wrapV1InternalRequest(projectID, model strin
 	if err := json.Unmarshal(originalBody, &request); err != nil {
 		return nil, fmt.Errorf("解析请求体失败: %w", err)
 	}
-	return marshalWrappedV1InternalRequest(projectID, model, request)
+	return marshalWrappedV1InternalRequest(projectID, model, antigravity.ClientProfileCLI, request)
 }
 
 // unwrapV1InternalResponse 解包 v1internal 响应

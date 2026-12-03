@@ -138,14 +138,17 @@ func BuildUserAgent(version string) string {
 	return formatAntigravityUserAgent(version, "windows", "amd64")
 }
 
-// GetUserAgentForContext 返回当前请求应使用的 User-Agent。
-// 未钉设备时为 antigravity/hub/<版本> windows/amd64。
+// GetUserAgentForContext 返回当前请求应使用的 User-Agent：按客户端形态（默认 CLI）与账号设备构造。
+// App 形态的版本号取后台设置 antigravity_user_agent_version / 环境变量；CLI 形态取 agy 版本。
 func GetUserAgentForContext(ctx context.Context) string {
 	goos, goarch := "windows", "amd64"
 	if id, ok := deviceIdentityFromContext(ctx); ok {
 		goos, goarch = id.goos, id.goarch
 	}
-	return formatAntigravityUserAgent(GetUserAgentVersionForContext(ctx), goos, goarch)
+	if ClientProfileFromContext(ctx) == ClientProfileApp {
+		return formatAntigravityUserAgent(GetUserAgentVersionForContext(ctx), goos, goarch)
+	}
+	return cliUserAgent(goos, goarch)
 }
 
 // formatAntigravityUserAgent 构造官方 Hub 客户端（language server）的 User-Agent。

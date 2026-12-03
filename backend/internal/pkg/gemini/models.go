@@ -9,6 +9,8 @@ type Model struct {
 	DisplayName                string   `json:"displayName,omitempty"`
 	Description                string   `json:"description,omitempty"`
 	SupportedGenerationMethods []string `json:"supportedGenerationMethods,omitempty"`
+	// InputTokenLimit 是 Gemini API 标准字段；只在网关对上下文另有上限时填写（如 Antigravity App 形态 512k）。
+	InputTokenLimit int `json:"inputTokenLimit,omitempty"`
 }
 
 type ModelsListResponse struct {

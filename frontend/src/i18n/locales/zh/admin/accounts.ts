@@ -510,6 +510,13 @@ export default {
         upstream: '对接上游',
         upstreamDesc: '通过 Base URL + API Key 连接上游'
       },
+      antigravityClientProfile: {
+        label: '客户端形态',
+        hint: '决定该账号对上游呈现成哪一种官方 Antigravity 客户端（UA、请求标识等）。CLI 为官方命令行 agy；App 为桌面应用，上下文上限 512k。',
+        default: '跟随全局默认（CLI）',
+        cli: 'Antigravity CLI（agy）',
+        app: 'Antigravity App（上下文上限 512k）'
+      },
       antigravityProjectIdLabel: 'GCP Project ID（可选）',
       antigravityProjectIdPlaceholder: 'your-gcp-project-id',
       antigravityProjectIdHint:

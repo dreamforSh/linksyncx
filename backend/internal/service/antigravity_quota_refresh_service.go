@@ -204,6 +204,10 @@ func ProvideAntigravityQuotaRefreshService(
 	db *sql.DB,
 	cfg *config.Config,
 ) *AntigravityQuotaRefreshService {
+	// 全局默认客户端形态（cli / app）在启动时生效；账号可在 Extra 里单独覆盖。
+	if cfg != nil {
+		SetDefaultAntigravityClientProfile(cfg.Gateway.AntigravityClientProfile)
+	}
 	svc := &AntigravityQuotaRefreshService{
 		accountRepo:  accountRepo,
 		usageService: usageService,

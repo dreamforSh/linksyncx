@@ -115,6 +115,9 @@ func (s *AntigravityGatewayService) forwardClaude(ctx context.Context, c *gin.Co
 	if err != nil {
 		return nil, s.writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
 	}
+	if rejected, rejectErr := s.rejectAntigravityClaudeContextOverflow(c, account, geminiBody); rejected {
+		return nil, rejectErr
+	}
 
 	// Antigravity 上游只支持流式请求，统一使用 streamGenerateContent
 	// 如果客户端请求非流式，在响应处理阶段会收集完整流式响应后转换返回

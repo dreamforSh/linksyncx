@@ -589,6 +589,10 @@ gateway:
   # 2.37.0 Hub language server; set true to use HTTP/2 with PING keepalive if long silent streams get cut by proxies.
   # Antigravity 转发的 HTTP 版本：默认 false 只协商 HTTP/1.1（与官方 2.37.0 Hub 一致）；长时间无数据的流常被代理掐断时可设为 true 改走带 PING 保活的 HTTP/2。
   antigravity_upstream_http2: false
+  # Default Antigravity client profile: cli = official Antigravity CLI (agy, default); app = Antigravity desktop
+  # app (Hub language server, 512k context cap). Accounts can override it in their own settings.
+  # Antigravity 默认客户端形态：cli = 官方 CLI（agy，默认）；app = 桌面应用（上下文上限 512k）。账号可单独覆盖。
+  antigravity_client_profile: cli
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180

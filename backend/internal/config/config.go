@@ -1290,6 +1290,9 @@ type GatewayConfig struct {
 	// AntigravityUpstreamHTTP2: Antigravity 转发改用 HTTP/2（带 PING 保活）。默认 false：与 2.37.0 Hub
 	// 实抓一致只协商 HTTP/1.1（ALPN 仅 http/1.1）；长时间无数据的流经常被中间代理掐断时可打开。
 	AntigravityUpstreamHTTP2 bool `mapstructure:"antigravity_upstream_http2"`
+	// AntigravityClientProfile: 全局默认客户端形态。cli（默认）= 官方 Antigravity CLI（agy）；
+	// app = Antigravity 桌面应用（Hub）language server，上下文上限 512k。账号可在 Extra 里单独覆盖。
+	AntigravityClientProfile string `mapstructure:"antigravity_client_profile"`
 	// Antigravity stream limits are in seconds; zero uses the bounded defaults.
 	AntigravityStreamWriteTimeout int `mapstructure:"antigravity_stream_write_timeout"`
 	AntigravityStreamDrainTimeout int `mapstructure:"antigravity_stream_drain_timeout"`
@@ -2779,6 +2782,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_sticky_session_ttl_seconds", 86400)
 	viper.SetDefault("gateway.antigravity_quota_refresh_interval_seconds", 600)
 	viper.SetDefault("gateway.antigravity_upstream_http2", false)
+	viper.SetDefault("gateway.antigravity_client_profile", "cli")
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

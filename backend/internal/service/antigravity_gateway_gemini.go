@@ -144,9 +144,12 @@ func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Co
 	applyAntigravityGeminiThinkingConfigToMap(preparedReq, originalModel, mappedModel, geminiThinkingIntent{}, true)
 
 	// 单次序列化封装 v1internal 请求
-	wrappedBody, err := marshalWrappedV1InternalRequest(projectID, mappedModel, preparedReq)
+	wrappedBody, err := marshalWrappedV1InternalRequest(projectID, mappedModel, account.AntigravityClientProfile(), preparedReq)
 	if err != nil {
 		return nil, s.writeGoogleError(c, http.StatusInternalServerError, "Failed to build upstream request")
+	}
+	if rejected, rejectErr := s.rejectAntigravityGoogleContextOverflow(c, account, wrappedBody); rejected {
+		return nil, rejectErr
 	}
 
 	// Antigravity 上游只支持流式请求，统一使用 streamGenerateContent
@@ -206,7 +209,7 @@ func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Co
 			if fallbackModel != "" && fallbackModel != mappedModel {
 				logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Model not found (%s), retrying with fallback model %s (account: %s)", mappedModel, fallbackModel, account.Name)
 
-				fallbackWrapped, err := marshalWrappedV1InternalRequest(projectID, fallbackModel, preparedReq)
+				fallbackWrapped, err := marshalWrappedV1InternalRequest(projectID, fallbackModel, account.AntigravityClientProfile(), preparedReq)
 				if err == nil {
 					if err := antigravityDownstreamError(ctx); err != nil {
 						return nil, err
@@ -261,7 +264,7 @@ func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Co
 			logger.LegacyPrintf("service.antigravity_gateway", "Antigravity Gemini account %d: detected signature-related 400, retrying with cleaned thought signatures", account.ID)
 
 			cleanedReqMap, _ := replaceThoughtSignaturesRecursive(preparedReq).(map[string]any)
-			retryWrappedBody, wrapErr := marshalWrappedV1InternalRequest(projectID, mappedModel, cleanedReqMap)
+			retryWrappedBody, wrapErr := marshalWrappedV1InternalRequest(projectID, mappedModel, account.AntigravityClientProfile(), cleanedReqMap)
 			if wrapErr == nil {
 				retryResult, retryErr := s.antigravityRetryLoop(antigravityRetryLoopParams{
 					ctx:             ctx,

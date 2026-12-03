@@ -69,13 +69,17 @@ func TestGetUserAgentForContextPreservesVersionOverride(t *testing.T) {
 		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
 		{version: "invalid", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
 	} {
-		ctx := context.WithValue(context.Background(), userAgentVersionTestContextKey{}, tc.version)
+		ctx := WithClientProfile(context.WithValue(context.Background(), userAgentVersionTestContextKey{}, tc.version), ClientProfileApp)
 		if got := GetUserAgentForContext(ctx); got != tc.want {
 			t.Fatalf("context version override must use Hub family: got %q, want %q", got, tc.want)
 		}
 	}
-	if got := GetUserAgentForContext(nil); got != "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
-		t.Fatalf("nil context must keep the default Hub user agent: %q", got)
+	if got := GetUserAgentForContext(WithClientProfile(context.Background(), ClientProfileApp)); got != "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
+		t.Fatalf("app profile must keep the default Hub user agent: %q", got)
+	}
+	// 默认（无形态）为 CLI：App 的版本覆盖不影响 CLI 的 agy 版本。
+	if got := GetUserAgentForContext(nil); got != "antigravity/cli/"+CLIVersion()+" (aidev_client; os_type=windows; arch=amd64; cl=1034017464; auth_method=consumer)" {
+		t.Fatalf("nil context must use the default CLI user agent: %q", got)
 	}
 }
 
@@ -85,7 +89,7 @@ func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 		if got := GetDefaultUserAgentVersion(); got != expected {
 			t.Fatalf("environment version must be loaded during initialization: got %q, want %q", got, expected)
 		}
-		if got := GetUserAgent(); got != "antigravity/hub/"+expected+" (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
+		if got := GetUserAgentForContext(WithClientProfile(context.Background(), ClientProfileApp)); got != "antigravity/hub/"+expected+" (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
 			t.Fatalf("environment override must keep Hub family: %q", got)
 		}
 		return
@@ -796,7 +800,7 @@ func TestConstants_值正确(t *testing.T) {
 	if RedirectURI != "http://localhost:8085/callback" {
 		t.Errorf("RedirectURI 不匹配: got %s", RedirectURI)
 	}
-	if GetUserAgent() != "antigravity/hub/"+DefaultUserAgentVersion+" (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
+	if GetUserAgent() != "antigravity/cli/"+DefaultCLIVersion+" (aidev_client; os_type=windows; arch=amd64; cl=1034017464; auth_method=consumer)" {
 		t.Errorf("UserAgent 不匹配: got %s", GetUserAgent())
 	}
 	if SessionTTL != 30*time.Minute {
@@ -825,8 +829,11 @@ func TestScopes_包含必要范围(t *testing.T) {
 
 func TestWithDeviceIdentity_UserAgentAndPlatform(t *testing.T) {
 	ctx := WithDeviceIdentity(context.Background(), "darwin", "arm64", "DARWIN_ARM64")
-	if got, want := GetUserAgentForContext(ctx), "antigravity/hub/"+GetUserAgentVersionForContext(ctx)+" (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"; got != want {
-		t.Fatalf("user agent = %q, want %q", got, want)
+	if got, want := GetUserAgentForContext(WithClientProfile(ctx, ClientProfileApp)), "antigravity/hub/"+GetUserAgentVersionForContext(ctx)+" (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"; got != want {
+		t.Fatalf("app user agent = %q, want %q", got, want)
+	}
+	if got, want := GetUserAgentForContext(ctx), "antigravity/cli/"+CLIVersion()+" (aidev_client; os_type=darwin; arch=arm64; cl=1034017464; auth_method=consumer)"; got != want {
+		t.Fatalf("cli user agent = %q, want %q", got, want)
 	}
 	if got := DevicePlatformFromContext(ctx); got != "DARWIN_ARM64" {
 		t.Fatalf("platform = %q", got)
@@ -841,7 +848,7 @@ func TestWithDeviceIdentity_UserAgentAndPlatform(t *testing.T) {
 	if GetUserAgentForContext(mismatched) != GetUserAgent() || DevicePlatformFromContext(mismatched) != "" {
 		t.Fatal("a platform that disagrees with the OS/arch pair must be ignored")
 	}
-	if DevicePlatformFromContext(context.Background()) != "" || !strings.HasSuffix(GetUserAgent(), " (aidev_client; os_type=windows; arch=amd64; cl=1033035865)") {
+	if DevicePlatformFromContext(context.Background()) != "" || !strings.HasSuffix(GetUserAgent(), " (aidev_client; os_type=windows; arch=amd64; cl=1034017464; auth_method=consumer)") {
 		t.Fatalf("default device changed: %s", GetUserAgent())
 	}
 	if WithDeviceIdentity(nil, "plan9", "amd64", "") != nil {
