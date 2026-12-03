@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// 2.37.0 Hub language server 的生成请求标识（实抓）：
+// 生成请求标识（2.37.0 Hub 与 agy 1.5.23 CLI 实抓，形态相同）：
 //
 //	requestId = "agent/<cascadeId>/<unix 毫秒>/<trajectoryId>/<步号>"
 //	request.sessionId = 有符号 int64 十进制（如 "7604517183196517753" 或 "-7725410934693898917"），
@@ -20,7 +20,7 @@ import (
 
 // BuildAgentRequestID 构造与官方客户端同形的 requestId。userTurns 为本次请求里用户消息的条数。
 func BuildAgentRequestID(conversationKey string, userTurns int, now time.Time) string {
-	return BuildAgentRequestIdentity(conversationKey, userTurns, "", now).RequestID
+	return BuildAgentRequestIdentity(conversationKey, userTurns, "", "", now).RequestID
 }
 
 // stableUUIDv4 把任意种子映射成格式合法的 UUIDv4（版本位 4、变体位 10）。
@@ -39,12 +39,12 @@ type AgentRequestIdentity struct {
 	Labels map[string]string
 }
 
-// BuildAgentRequestIdentity 按对话确定性派生 requestId 与 labels（2.37.0 Hub 实抓字段）：
+// BuildAgentRequestIdentity 按对话确定性派生 requestId 与 labels（2.37.0 Hub / agy 1.5.23 实抓字段）：
 //
 //	cascade_id / root_cascade_id / trajectory_id、last_step_index（= 步号 - 1）、
-//	request_id（= trajectory_id + "-" + 轮次序号）、model_enum、trajectory_source、
+//	request_id（= trajectory_id + "-" + 轮次序号）、model_enum、trajectory_source（按客户端形态）、
 //	used_claude / used_claude_conservative / used_non_gemini_model，以及从第二轮起的 last_execution_id。
-func BuildAgentRequestIdentity(conversationKey string, userTurns int, model string, now time.Time) AgentRequestIdentity {
+func BuildAgentRequestIdentity(conversationKey string, userTurns int, model, clientProfile string, now time.Time) AgentRequestIdentity {
 	if userTurns < 1 {
 		userTurns = 1
 	}
@@ -67,7 +67,7 @@ func BuildAgentRequestIdentity(conversationKey string, userTurns int, model stri
 		"request_id":               trajectoryID + "-" + strconv.Itoa(userTurns-1),
 		"root_cascade_id":          cascadeID,
 		"trajectory_id":            trajectoryID,
-		"trajectory_source":        "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE",
+		"trajectory_source":        trajectorySourceFor(clientProfile),
 		"used_claude":              claude,
 		"used_claude_conservative": claude,
 		"used_non_gemini_model":    nonGemini,

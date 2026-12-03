@@ -74,3 +74,27 @@ func TestModelEnumsShareAcrossInstances(t *testing.T) {
 		t.Fatalf("snapshot missing merged enum: %v", snap)
 	}
 }
+
+func TestBuildAgentRequestIdentityTrajectorySourceByProfile(t *testing.T) {
+	RecordModelEnums(&FetchAvailableModelsResponse{Models: map[string]ModelInfo{"gemini-3-flash": {Model: "MODEL_PLACEHOLDER_M18"}}})
+	now := time.UnixMilli(1796287135759)
+	for profile, want := range map[string]string{
+		"":               "CORTEX_TRAJECTORY_SOURCE_CLI",
+		ClientProfileCLI: "CORTEX_TRAJECTORY_SOURCE_CLI",
+		ClientProfileApp: "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE",
+	} {
+		got := BuildAgentRequestIdentity("k\x00Say hi", 1, "gemini-3-flash", profile, now)
+		if got.Labels["trajectory_source"] != want {
+			t.Fatalf("profile %q trajectory_source = %q, want %q", profile, got.Labels["trajectory_source"], want)
+		}
+		// agy 1.5.23 实抓的 labels 字段集（首轮）。
+		for _, key := range []string{"cascade_id", "last_step_index", "model_enum", "request_id", "root_cascade_id", "trajectory_id", "used_claude", "used_claude_conservative", "used_non_gemini_model"} {
+			if _, ok := got.Labels[key]; !ok {
+				t.Fatalf("profile %q labels missing %s: %+v", profile, key, got.Labels)
+			}
+		}
+		if len(got.Labels) != 10 {
+			t.Fatalf("first-turn labels must have exactly 10 keys, got %d", len(got.Labels))
+		}
+	}
+}

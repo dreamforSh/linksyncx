@@ -1096,14 +1096,14 @@ func marshalWrappedV1InternalRequest(projectID, model, clientProfile string, req
 	if projectID == "" {
 		return nil, errAntigravityProjectIDRequired
 	}
-	identity := antigravityAgentIdentityForPayload(request, model)
-	// 只有 App 形态发送 labels（2.37.0 Hub 实抓）；CLI 形态未实抓到生成请求的 labels，不伪造。
-	if m, ok := request.(map[string]any); ok && identity.Labels != nil && antigravity.NormalizeClientProfile(clientProfile) == antigravity.ClientProfileApp {
+	identity := antigravityAgentIdentityForPayload(request, model, clientProfile)
+	// CLI（agy 1.5.23）与 App（Hub 2.37.0）都发送 labels，只有 trajectory_source 不同（实抓）。
+	if m, ok := request.(map[string]any); ok && identity.Labels != nil {
 		if _, exists := m["labels"]; !exists {
 			m["labels"] = identity.Labels
 		}
 	}
-	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致。
+	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub、agy 1.5.23 实抓一致。
 	wrapped := struct {
 		Project     string `json:"project"`
 		RequestID   string `json:"requestId"`
@@ -1143,14 +1143,14 @@ func (s *AntigravityGatewayService) unwrapV1InternalResponse(body []byte) ([]byt
 
 // antigravityAgentIdentityForPayload 为原生 Gemini 请求构造官方同形的 requestId 与 labels：
 // 对话键取 sessionId + 首条用户消息，步号取用户消息条数（见 antigravity.BuildAgentRequestIdentity）。
-func antigravityAgentIdentityForPayload(request any, model string) antigravity.AgentRequestIdentity {
+func antigravityAgentIdentityForPayload(request any, model, clientProfile string) antigravity.AgentRequestIdentity {
 	key, turns := "", 1
 	if m, ok := request.(map[string]any); ok {
 		sessionID, _ := m["sessionId"].(string)
 		key = sessionID + "\x00" + extractFirstGeminiUserText(m)
 		turns = countGeminiUserContents(m)
 	}
-	return antigravity.BuildAgentRequestIdentity(key, turns, model, time.Now())
+	return antigravity.BuildAgentRequestIdentity(key, turns, model, clientProfile, time.Now())
 }
 
 func countGeminiUserContents(request map[string]any) int {

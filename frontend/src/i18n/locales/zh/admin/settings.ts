@@ -584,7 +584,7 @@ export default {
         clientDatelineNormalizationHint: '默认开启，仅作用于 Anthropic OAuth/Setup Token 账号（API Key 账号不受影响），覆盖 /v1/messages 与 count_tokens。① dateline 归一化：将 "Today\'s date is …" 语句里的撇号与日期分隔符还原为 ASCII 撇号 + 短横线 (2026-07-01) 的规范形态，抹除某些客户端在检测到非官方 base URL 时注入的隐写指纹位（system prompt 与 <system-reminder> 块内）；② userEmail 脱敏：将 <system-reminder> 块内 "# userEmail" 段里的终端用户 email 替换为上游账号 email（账号未记录 email 时整段删除），避免中转时泄露终端用户身份。',
         antigravityUserAgentVersion: 'Antigravity App 形态 UA 版本',
         antigravityUserAgentVersionPlaceholder: '2.37.0',
-        antigravityUserAgentVersionHint: '仅作用于 App（桌面应用）形态的账号：留空时使用 ANTIGRAVITY_USER_AGENT_VERSION 或内置默认值 2.37.0，填写后后台设置优先。默认的 CLI 形态使用 agy 版本（环境变量 ANTIGRAVITY_CLI_USER_AGENT_VERSION，默认 1.5.22）。',
+        antigravityUserAgentVersionHint: '仅作用于 App（桌面应用）形态的账号：留空时使用 ANTIGRAVITY_USER_AGENT_VERSION 或内置默认值 2.37.0，填写后后台设置优先。默认的 CLI 形态使用 agy 版本（环境变量 ANTIGRAVITY_CLI_USER_AGENT_VERSION，默认 1.5.23）。',
         openaiCodexUserAgent: 'OpenAI Codex UA',
         openaiCodexUserAgentPlaceholder: 'codex_cli_rs/0.146.1 (Ubuntu 22.4.0; x86_64) WindowsTerminal',
         openaiCodexUserAgentHint: '出站统一使用的完整 Codex User-Agent，用于自定义 OS / 架构 / 终端指纹。留空则按下方版本号拼出标准 codex_cli_rs 形态（推荐）。填写后首段和尾部的版本号仍会被下方版本号同步覆盖，避免这条 UA 停在填写时的旧版本——上游会根据客户端身份和版本进行风控分层，陈旧或非官方形态可能返回 server_is_overloaded。',

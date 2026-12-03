@@ -51,8 +51,12 @@ func TestAntigravityClientProfileDefaultsToCLI(t *testing.T) {
 	if ua := up.headers.Get("User-Agent"); !strings.HasPrefix(ua, "antigravity/cli/"+antigravity.CLIVersion()+" (aidev_client; ") || !strings.HasSuffix(ua, "; auth_method=consumer)") {
 		t.Fatalf("default profile must present the CLI user agent, got %q", ua)
 	}
-	if gjson.GetBytes(up.body, "request.labels").Exists() {
-		t.Fatal("CLI profile must not send labels (not captured from the official CLI)")
+	// agy 1.5.23 实抓：CLI 同样发送 labels，trajectory_source 为 CLI。
+	if got := gjson.GetBytes(up.body, "request.labels.trajectory_source").String(); got != "CORTEX_TRAJECTORY_SOURCE_CLI" {
+		t.Fatalf("CLI profile must send labels with the CLI trajectory source, got %q body=%s", got, up.body)
+	}
+	if gjson.GetBytes(up.body, "request.labels.model_enum").String() != "MODEL_PLACEHOLDER_M18" {
+		t.Fatalf("CLI labels must carry the model enum, body=%s", up.body)
 	}
 	if !strings.HasPrefix(gjson.GetBytes(up.body, "requestId").String(), "agent/") {
 		t.Fatalf("unexpected requestId %q", gjson.GetBytes(up.body, "requestId").String())
@@ -66,6 +70,9 @@ func TestAntigravityAppProfileKeepsHubFingerprint(t *testing.T) {
 	}
 	if gjson.GetBytes(up.body, "request.labels.model_enum").String() != "MODEL_PLACEHOLDER_M18" {
 		t.Fatalf("app profile must send labels, body=%s", up.body)
+	}
+	if got := gjson.GetBytes(up.body, "request.labels.trajectory_source").String(); got != "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE" {
+		t.Fatalf("app profile trajectory source = %q", got)
 	}
 }
 

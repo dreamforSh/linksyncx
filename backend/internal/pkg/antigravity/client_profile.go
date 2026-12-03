@@ -9,12 +9,14 @@ import (
 
 // 客户端形态：网关对上游呈现成哪一种官方 Antigravity 客户端。
 //
-//   - cli（默认）：官方 Antigravity CLI（agy）。实抓 agy 1.5.22（2026-12-03，假 ADC 凭据 + 本地 MITM）：
-//     UA = antigravity/cli/<ver> (aidev_client; os_type=<goos>; arch=<goarch>; cl=<CL>; auth_method=<方式>)，
-//     普通 Google 登录的 auth_method 为 consumer（CLI 日志 authMethod=consumer）。请求头集合与顺序、
-//     loadCodeAssist 请求体（只有 ideType）、ALPN（cloudcode 只报 http/1.1）、TLS ClientHello 与 App 相同。
+//   - cli（默认）：官方 Antigravity CLI（agy）。实抓 agy 1.5.22 / 1.5.23（2026-12-03，假凭据 + 本地 MITM，
+//     普通 Google 登录即 consumer 模式）：
+//     UA = antigravity/cli/<ver> (aidev_client; os_type=<goos>; arch=<goarch>; cl=<CL>; auth_method=consumer)。
+//     请求头集合与顺序、loadCodeAssist 请求体（只有 ideType）、ALPN（cloudcode 只报 http/1.1）、TLS ClientHello、
+//     生成请求的包装结构、requestId / sessionId 形态与 labels 字段集都与 App 相同，
+//     唯一差别是 labels.trajectory_source = CORTEX_TRAJECTORY_SOURCE_CLI。
 //   - app：Antigravity 桌面应用（Hub）的 language server，实抓 2.37.0：UA = antigravity/hub/<ver> (...; cl=<CL>)，
-//     生成请求带 labels。该形态的上下文上限为 AppContextTokenLimit。
+//     labels.trajectory_source = CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE。该形态的上下文上限为 AppContextTokenLimit。
 const (
 	ClientProfileCLI = "cli"
 	ClientProfileApp = "app"
@@ -49,6 +51,20 @@ func WithClientProfile(ctx context.Context, profile string) context.Context {
 	return context.WithValue(ctx, clientProfileKey{}, normalized)
 }
 
+// 生成请求 labels.trajectory_source（实抓）：CLI 与 App 只有这一项不同。
+const (
+	trajectorySourceCLI = "CORTEX_TRAJECTORY_SOURCE_CLI"
+	trajectorySourceApp = "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE"
+)
+
+// trajectorySourceFor 返回客户端形态对应的 trajectory_source，空或未知形态按默认 CLI。
+func trajectorySourceFor(profile string) string {
+	if NormalizeClientProfile(profile) == ClientProfileApp {
+		return trajectorySourceApp
+	}
+	return trajectorySourceCLI
+}
+
 // ClientProfileFromContext 返回出站请求的客户端形态，未设置时为 CLI。
 func ClientProfileFromContext(ctx context.Context) string {
 	if ctx != nil {
@@ -61,7 +77,7 @@ func ClientProfileFromContext(ctx context.Context) string {
 
 const (
 	// DefaultCLIVersion 是 CLI 形态默认呈现的 agy 版本（本机官方安装实抓）。
-	DefaultCLIVersion = "1.5.22"
+	DefaultCLIVersion = "1.5.23"
 	// AntigravityCLIVersionEnv / AntigravityCLIBuildEnv 覆盖 CLI 形态的版本号与构建号（升级到新版本时一起设置）。
 	AntigravityCLIVersionEnv = "ANTIGRAVITY_CLI_USER_AGENT_VERSION"
 	AntigravityCLIBuildEnv   = "ANTIGRAVITY_CLI_USER_AGENT_CL"
@@ -72,6 +88,7 @@ const (
 // knownCLIBuildChangelists 是已实抓 agy 版本的构建号（UA 里的 cl=）。
 var knownCLIBuildChangelists = map[string]string{
 	"1.5.22": "1034017464",
+	"1.5.23": "1035033525",
 }
 
 var (

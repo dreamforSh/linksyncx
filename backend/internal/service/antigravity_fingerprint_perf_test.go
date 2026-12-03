@@ -109,7 +109,7 @@ func TestAntigravityGateway_TLSFingerprintSessionMaskingAndHeaderOverrides(t *te
 	require.Equal(t, 1, upstream.doWithTLSCalls)
 	require.NotNil(t, upstream.lastProfile)
 	require.Equal(t, "macOS Antigravity Electron", upstream.lastProfile.Name)
-	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " (aidev_client; os_type=darwin; arch=arm64; cl=1034017464; auth_method=consumer)"))
+	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " (aidev_client; os_type=darwin; arch=arm64; cl=1035033525; auth_method=consumer)"))
 	require.Empty(t, upstream.lastHeader.Get("Client-Metadata"))
 
 	// 2. Forward (Claude OAuth)：验证剥离下游 Claude Code 指纹并按 session_id_masking 收敛同一账号会话
