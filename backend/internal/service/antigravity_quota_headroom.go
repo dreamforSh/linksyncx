@@ -64,7 +64,10 @@ func recordAntigravityQuotaHeadroom(accountID int64, info *UsageInfo, now time.T
 		antigravityQuotaHeadroomRegistry.Delete(accountID)
 		return
 	}
-	antigravityQuotaHeadroomRegistry.Store(accountID, &antigravityQuotaHeadroomSnapshot{observedAt: now, groups: groups})
+	snap := &antigravityQuotaHeadroomSnapshot{observedAt: now, groups: groups}
+	antigravityQuotaHeadroomRegistry.Store(accountID, snap)
+	// 写入 Redis 供其它实例拉取（后台刷新服务未启动时为空操作）。
+	publishAntigravityQuotaHeadroom(accountID, snap)
 }
 
 func normalizeAntigravityHeadroomModels(models []string) []string {

@@ -63,18 +63,13 @@ func NewAPIRequest(ctx context.Context, action, accessToken string, body []byte)
 	return NewAPIRequestWithURL(ctx, BaseURL, action, accessToken, body)
 }
 
-// setV1InternalHeaders 设置 v1internal 请求的公共 Headers（与官方 Antigravity 客户端保持一致）。
-// 除 Content-Type/Authorization/User-Agent 外，真实客户端还携带 X-Goog-Api-Client 与
-// Client-Metadata；流式请求额外携带 Accept: text/event-stream。
-func setV1InternalHeaders(ctx context.Context, req *http.Request, accessToken string, streaming bool) {
+// setV1InternalHeaders 设置 v1internal 请求的公共 Headers，与 2.37.0 Hub language server 实抓一致：
+// 只有 User-Agent / Authorization / Content-Type（Host、Content-Length、Accept-Encoding 由传输层补齐）。
+// 真实客户端不发送 X-Goog-Api-Client、Client-Metadata，流式请求也不带 Accept。
+func setV1InternalHeaders(ctx context.Context, req *http.Request, accessToken string, _ bool) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("User-Agent", GetUserAgentForContext(ctx))
-	req.Header.Set("X-Goog-Api-Client", GoogleCloudSDKAPIClient)
-	req.Header.Set("Client-Metadata", ClientMetadataForContext(ctx))
-	if streaming {
-		req.Header.Set("Accept", "text/event-stream")
-	}
 }
 
 // TokenResponse Google OAuth token 响应
@@ -99,8 +94,8 @@ type UserInfo struct {
 type LoadCodeAssistRequest struct {
 	Metadata struct {
 		IDEType    string `json:"ideType"`
-		IDEVersion string `json:"ideVersion"`
-		IDEName    string `json:"ideName"`
+		IDEVersion string `json:"ideVersion,omitempty"`
+		IDEName    string `json:"ideName,omitempty"`
 		Platform   string `json:"platform,omitempty"`
 	} `json:"metadata"`
 }
@@ -734,11 +729,9 @@ func (c *Client) GetUserInfo(ctx context.Context, accessToken string) (*UserInfo
 // LoadCodeAssist 获取账户信息，返回解析后的结构体和原始 JSON
 // 支持 URL fallback：sandbox → daily → prod
 func (c *Client) LoadCodeAssist(ctx context.Context, accessToken string) (*LoadCodeAssistResponse, map[string]any, error) {
+	// 2.37.0 Hub 实抓：loadCodeAssist 的 metadata 只有 ideType。
 	reqBody := LoadCodeAssistRequest{}
 	reqBody.Metadata.IDEType = "ANTIGRAVITY"
-	reqBody.Metadata.IDEVersion = GetUserAgentVersionForContext(ctx)
-	reqBody.Metadata.IDEName = "antigravity"
-	reqBody.Metadata.Platform = EffectiveDevicePlatformForContext(ctx)
 
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {

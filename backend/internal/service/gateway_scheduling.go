@@ -555,6 +555,13 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			if ok {
 				// 检查账户是否需要清理粘性会话绑定
 				clearSticky := shouldClearStickySession(account, requestedModel)
+				// 粘性逃逸（对齐 Codex sticky_escape）：绑定的 Antigravity 账号持续不健康时提前迁走会话。
+				if !clearSticky {
+					if reason := antigravityStickyEscapeReason(account); reason != "" {
+						logAntigravityStickyEscape(account, reason, shortSessionHash(sessionHash))
+						clearSticky = true
+					}
+				}
 				if clearSticky {
 					slog.Debug("sticky.layer1_5_no_routing_clear",
 						"account_id", accountID,
@@ -777,8 +784,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 			// 3. 取负载率最低的集合
 			candidates = filterByMinLoadRate(candidates)
-			// 4. LRU 选择最久未用的账号
-			selected := selectByLRU(candidates, preferOAuth)
+			// 4. 全是 Antigravity 且有运行时统计时按健康分加权选号（对齐 Codex），否则 LRU 选择最久未用的账号
+			selected := selectByAntigravityHealth(candidates)
+			if selected == nil {
+				selected = selectByLRU(candidates, preferOAuth)
+			}
 			if selected == nil {
 				break
 			}

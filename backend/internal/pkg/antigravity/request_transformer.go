@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/gemini"
-	"github.com/google/uuid"
 )
 
 var (
@@ -24,29 +23,32 @@ var (
 
 const antigravitySessionMaskWindow = 15 * time.Minute
 
+// hashToAntigravitySessionID 把种子映射成 2.37.0 Hub 同形的 sessionId：有符号 int64 十进制，正负皆有。
 func hashToAntigravitySessionID(input string) string {
 	h := sha256.Sum256([]byte(input))
-	n := int64(binary.BigEndian.Uint64(h[:8])) & 0x7FFFFFFFFFFFFFFF
+	n := int64(binary.BigEndian.Uint64(h[:8]))
 	if n == 0 {
 		n = 1
 	}
-	var buf [24]byte
-	buf[0] = '-'
-	out := strconv.AppendInt(buf[:1], n, 10)
-	return string(out)
+	return strconv.FormatInt(n, 10)
 }
 
-// isCanonicalAntigravitySessionID 判断是否为官方 Antigravity 客户端格式的 sessionId（"-<正整数>"）。
+// isCanonicalAntigravitySessionID 判断是否为官方客户端格式的 sessionId：可选负号 + 不以 0 开头的十进制整数
+// （兼容旧版 IDE 的 "-<正整数>" 与 2.37.0 Hub 的有符号 int64）。
 func isCanonicalAntigravitySessionID(id string) bool {
-	if len(id) < 2 || len(id) > 21 || id[0] != '-' {
+	digits := id
+	if len(digits) > 0 && digits[0] == '-' {
+		digits = digits[1:]
+	}
+	if len(digits) < 1 || len(digits) > 19 || digits[0] == '0' {
 		return false
 	}
-	for i := 1; i < len(id); i++ {
-		if id[i] < '0' || id[i] > '9' {
+	for i := 0; i < len(digits); i++ {
+		if digits[i] < '0' || digits[i] > '9' {
 			return false
 		}
 	}
-	return id[1] != '0'
+	return true
 }
 
 // ExtractClientSessionHint 从下游 metadata.user_id（含 Claude Code 旧格式 user_..._session_<uuid>
@@ -100,9 +102,12 @@ func deriveAntigravitySessionIDAt(rawClientSessionID, firstUserText, accountSeed
 			return hashToAntigravitySessionID(firstUserText)
 		}
 		sessionRandMutex.Lock()
-		n := sessionRand.Int63n(9_000_000_000_000_000_000) + 1
+		n := int64(sessionRand.Uint64())
 		sessionRandMutex.Unlock()
-		return "-" + strconv.FormatInt(n, 10)
+		if n == 0 {
+			n = 1
+		}
+		return strconv.FormatInt(n, 10)
 	}
 
 	if hint := ExtractClientSessionHint(raw); hint != "" {
@@ -299,7 +304,7 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 	// 6. 包装为 v1internal 请求
 	v1Req := V1InternalRequest{
 		Project:     projectID,
-		RequestID:   "agent-" + uuid.NewString(),
+		RequestID:   BuildAgentRequestID(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), time.Now()),
 		UserAgent:   "antigravity", // 固定值，与官方客户端一致
 		RequestType: requestType,
 		Model:       targetModel,
@@ -1187,4 +1192,15 @@ func buildTools(tools []ClaudeTool) []GeminiToolDeclaration {
 	}
 
 	return declarations
+}
+
+// countUserContents 统计 user 角色的消息条数，用于 requestId 的步号。
+func countUserContents(contents []GeminiContent) int {
+	n := 0
+	for _, c := range contents {
+		if c.Role == "user" {
+			n++
+		}
+	}
+	return n
 }

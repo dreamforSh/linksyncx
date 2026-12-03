@@ -616,6 +616,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	// 单账号分组首次 503 就不设模型限流标记，避免设 29s 限流导致后续请求连续快速失败；
 	// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
 	c.Request = c.Request.WithContext(h.gatewayService.WithSingleAntigravityAccountGroupProbe(c.Request.Context(), apiKey.GroupID))
+	// 额度未耗尽不换号（与 Messages 入口一致）：已绑定 Antigravity 账号的对话遇到软性原因时不换号，
+	// 本入口把 ClaudeStickyHoldError 转成 Google 格式的可重试 503（带 retry-after）。
+	c.Request = c.Request.WithContext(service.WithClaudeStickyHold(c.Request.Context()))
 
 	for {
 		excludedAccountIDs := fs.FailedAccountIDs
@@ -632,6 +635,15 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("gemini.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if holdErr, ok := service.AsClaudeStickyHoldError(err); ok {
+				reqLog.Info("gemini.sticky_hold_retry_later",
+					zap.Int64("account_id", holdErr.AccountID),
+					zap.String("reason", holdErr.Reason),
+					zap.Duration("retry_after", holdErr.RetryAfter),
+				)
+				writeGeminiStickyHoldError(c, holdErr)
 				return
 			}
 			if cachedContentBinding != nil {
@@ -818,6 +830,27 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
+				// 已绑定对话的软性上游错误：不换号，在原账号上退避重试，用尽后交给客户端重试（与 Messages 入口一致）。
+				if cachedContentBinding == nil && sessionBoundAccountID == account.ID &&
+					account.Platform == service.PlatformAntigravity &&
+					service.IsAntigravityStickySoftFailure(failoverErr) &&
+					h.gatewayService.ClaudeStickyHoldApplies(c.Request.Context(), account) {
+					switch fs.HandleClaudeStickyHoldFailure(c.Request.Context(), account.ID, failoverErr, service.ClaudeStickySameAccountRetries()) {
+					case FailoverContinue:
+						continue
+					case FailoverCanceled:
+						failoverClientGone(c)
+						return
+					default:
+						service.SetOpsUpstreamError(c, failoverErr.StatusCode, service.ExtractUpstreamErrorMessage(failoverErr.ResponseBody), "")
+						writeGeminiStickyHoldError(c, &service.ClaudeStickyHoldError{
+							AccountID:  account.ID,
+							Reason:     "upstream_" + strconv.Itoa(failoverErr.StatusCode),
+							RetryAfter: service.StickyUpstreamRetryAfter(account, failoverErr),
+						})
+						return
+					}
+				}
 				failoverAction := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch failoverAction {
 				case FailoverContinue:
@@ -991,6 +1024,16 @@ func (e *pathParseError) Error() string { return e.msg }
 
 // googleError 以 Google 错误格式回写网关产生的错误，并按状态码向 ops 登记错误类型：
 // 4xx 为客户端请求问题，其余状态码不登记（按平台错误统计）。
+// writeGeminiStickyHoldError 已绑定对话的原账号暂时不能服务（软性原因）：不换号，按 Google 格式返回
+// 可重试的 503 UNAVAILABLE，并带 retry-after，Gemini SDK / CLI 会自行退避重试。
+func writeGeminiStickyHoldError(c *gin.Context, holdErr *service.ClaudeStickyHoldError) {
+	if c.Writer.Written() {
+		return
+	}
+	c.Header("retry-after", strconv.Itoa(holdErr.RetryAfterSeconds()))
+	googleErrorWithType(c, http.StatusServiceUnavailable, "overloaded_error", "", "The model is overloaded. Please try again later.")
+}
+
 func googleError(c *gin.Context, status int, message string) {
 	googleErrorWithType(c, status, googleClientErrorType(status), "", message)
 }

@@ -33,6 +33,9 @@ const (
 	// AntigravityUserAgentVersionEnv 是 Antigravity User-Agent 版本号的环境变量名。
 	AntigravityUserAgentVersionEnv = "ANTIGRAVITY_USER_AGENT_VERSION"
 
+	// AntigravityUserAgentCLEnv 是 User-Agent 里 cl=<构建号> 的覆盖环境变量（升级到未收录版本时一起设置）。
+	AntigravityUserAgentCLEnv = "ANTIGRAVITY_USER_AGENT_CL"
+
 	// DefaultUserAgentVersion 是未通过环境变量或后台设置覆盖时使用的默认版本号。
 	DefaultUserAgentVersion = "2.37.0"
 
@@ -59,6 +62,11 @@ const (
 
 var userAgentVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
+var buildChangelistPattern = regexp.MustCompile(`^\d{6,12}$`)
+
+// defaultBuildChangelist 来自 ANTIGRAVITY_USER_AGENT_CL；为空时按版本表选择。
+var defaultBuildChangelist string
+
 // UserAgentVersionResolver 提供运行时 User-Agent 版本号覆盖能力。
 type UserAgentVersionResolver func(ctx context.Context) string
 
@@ -76,6 +84,9 @@ func init() {
 	// 从环境变量读取版本号，未设置则使用默认值
 	if version := NormalizeUserAgentVersion(os.Getenv(AntigravityUserAgentVersionEnv)); version != "" {
 		defaultUserAgentVersion = version
+	}
+	if cl := strings.TrimSpace(os.Getenv(AntigravityUserAgentCLEnv)); buildChangelistPattern.MatchString(cl) {
+		defaultBuildChangelist = cl
 	}
 	// 从环境变量读取 client_secret，未设置则使用默认值
 	if secret := os.Getenv(AntigravityOAuthClientSecretEnv); secret != "" {
@@ -136,16 +147,38 @@ func GetUserAgentForContext(ctx context.Context) string {
 	return formatAntigravityUserAgent(GetUserAgentVersionForContext(ctx), goos, goarch)
 }
 
-// formatAntigravityUserAgent 构造官方 Hub 客户端的 User-Agent：antigravity/hub/<版本> <goos>/<goarch>。
-// Antigravity Hub 以 --subclient_type hub 启动 language server，subclient 类型会写进 HTTP 请求的 UA。
+// formatAntigravityUserAgent 构造官方 Hub 客户端（language server）的 User-Agent。
+// 2.37.0 实抓（--subclient_type hub --override_user_agent_name antigravity）：
+//
+//	antigravity/hub/2.37.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)
+//
+// os_type / arch 取 GOOS / GOARCH，cl 是该版本 language server 的构建 changelist。
 func formatAntigravityUserAgent(version, goos, goarch string) string {
 	if goos == "" || goarch == "" {
 		goos, goarch = "windows", "amd64"
 	}
-	if normalized := NormalizeUserAgentVersion(version); normalized != "" {
-		return fmt.Sprintf("antigravity/hub/%s %s/%s", normalized, goos, goarch)
+	normalized := NormalizeUserAgentVersion(version)
+	if normalized == "" {
+		normalized = defaultUserAgentVersion
 	}
-	return fmt.Sprintf("antigravity/hub/%s %s/%s", defaultUserAgentVersion, goos, goarch)
+	return fmt.Sprintf("antigravity/hub/%s (aidev_client; os_type=%s; arch=%s; cl=%s)", normalized, goos, goarch, buildChangelistForVersion(normalized))
+}
+
+// knownBuildChangelists 是已实抓版本的 language server 构建号（language_server.exe -stamp 的 "Built at CL"）。
+var knownBuildChangelists = map[string]string{
+	"2.37.0": "1033035865",
+}
+
+// buildChangelistForVersion 返回版本对应的构建号；未收录的版本沿用默认版本的构建号
+// （可用环境变量 ANTIGRAVITY_USER_AGENT_CL 显式指定，与新版本号一起覆盖）。
+func buildChangelistForVersion(version string) string {
+	if cl, ok := knownBuildChangelists[version]; ok {
+		return cl
+	}
+	if defaultBuildChangelist != "" {
+		return defaultBuildChangelist
+	}
+	return knownBuildChangelists[DefaultUserAgentVersion]
 }
 
 // antigravityDevice 是一份已校验的官方客户端设备：UA 的 GOOS/GOARCH 与
@@ -189,26 +222,6 @@ func EffectiveDevicePlatformForContext(ctx context.Context) string {
 		return platform
 	}
 	return "WINDOWS_AMD64"
-}
-
-// GoogleCloudSDKAPIClient 是官方 Antigravity 客户端在 v1internal 请求中携带的
-// X-Goog-Api-Client 值。
-const GoogleCloudSDKAPIClient = "google-cloud-sdk vscode_cloudshelleditor/0.1"
-
-// ClientMetadataForContext 返回官方客户端在每个 v1internal 请求中携带的
-// Client-Metadata 头（JSON 格式）。platform 取与 UA 设备一致的显示名，
-// 未钉设备时与 UA 默认设备（windows/amd64）一致，返回 WINDOWS。
-func ClientMetadataForContext(ctx context.Context) string {
-	platform := "WINDOWS"
-	if id, ok := deviceIdentityFromContext(ctx); ok {
-		switch id.goos {
-		case "darwin":
-			platform = "MACOS"
-		case "linux":
-			platform = "LINUX"
-		}
-	}
-	return fmt.Sprintf(`{"ideType":"ANTIGRAVITY","platform":%q,"pluginType":"GEMINI"}`, platform)
 }
 
 func deviceIdentityFromContext(ctx context.Context) (antigravityDevice, bool) {

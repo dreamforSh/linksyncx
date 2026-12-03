@@ -271,6 +271,12 @@ func (s *GeminiMessagesCompatService) tryStickySessionHit(
 		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		return nil
 	}
+	// 粘性逃逸：混合调度绑定的 Antigravity 账号持续不健康时提前迁走会话。
+	if reason := antigravityStickyEscapeReason(account); reason != "" {
+		logAntigravityStickyEscape(account, reason, shortSessionHash(cacheKey))
+		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
+		return nil
+	}
 
 	// 验证账号是否可用于当前请求
 	// Verify account is usable for current request

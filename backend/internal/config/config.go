@@ -1283,6 +1283,9 @@ type GatewayConfig struct {
 	// 默认 86400（24 小时）：同一会话在一天内固定命中同一账号，账号不可用时才迁移；
 	// 每次命中刷新 TTL。配置方式与 Codex 的 gateway.openai_ws.sticky_session_ttl_seconds 一致。
 	AntigravityStickySessionTTLSeconds int `mapstructure:"antigravity_sticky_session_ttl_seconds"`
+	// AntigravityQuotaRefreshIntervalSeconds: 后台主动刷新 Antigravity 额度的间隔（秒）。
+	// 0 使用默认 600；负数关闭后台刷新（仍会在管理员查看时刷新，并在多实例间共享快照）。
+	AntigravityQuotaRefreshIntervalSeconds int `mapstructure:"antigravity_quota_refresh_interval_seconds"`
 	// Antigravity stream limits are in seconds; zero uses the bounded defaults.
 	AntigravityStreamWriteTimeout int `mapstructure:"antigravity_stream_write_timeout"`
 	AntigravityStreamDrainTimeout int `mapstructure:"antigravity_stream_drain_timeout"`
@@ -2770,6 +2773,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_gemini_omit_include_thoughts", false)
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_sticky_session_ttl_seconds", 86400)
+	viper.SetDefault("gateway.antigravity_quota_refresh_interval_seconds", 600)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

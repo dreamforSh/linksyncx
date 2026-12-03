@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,8 +109,8 @@ func TestAntigravityGateway_TLSFingerprintSessionMaskingAndHeaderOverrides(t *te
 	require.Equal(t, 1, upstream.doWithTLSCalls)
 	require.NotNil(t, upstream.lastProfile)
 	require.Equal(t, "macOS Antigravity Electron", upstream.lastProfile.Name)
-	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " darwin/arm64"))
-	require.Contains(t, upstream.lastHeader.Get("Client-Metadata"), `"platform":"MACOS"`)
+	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"))
+	require.Empty(t, upstream.lastHeader.Get("Client-Metadata"))
 
 	// 2. Forward (Claude OAuth)：验证剥离下游 Claude Code 指纹并按 session_id_masking 收敛同一账号会话
 	bodyClientA := []byte(`{"model":"claude-sonnet-4-6","max_tokens":16,"stream":false,"metadata":{"user_id":"user_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_account_11111111-1111-1111-1111-111111111111_session_22222222-2222-2222-2222-222222222222"},"messages":[{"role":"user","content":"hi"}]}`)
@@ -300,19 +301,24 @@ func TestAntigravityAuditFixes_NilReceiverH2ALPNCompatSessionAndTestRouting(t *t
 	)
 	require.NoError(t, err)
 	compatSID := gjson.GetBytes(wrappedCompat, "request.sessionId").String()
-	require.True(t, strings.HasPrefix(compatSID, "-"), "expected canonical sessionId, got %q", compatSID)
+	_, convErr := strconv.ParseInt(compatSID, 10, 64)
+	require.NoError(t, convErr, "expected a signed int64 sessionId, got %q", compatSID)
 	require.NotContains(t, compatSID, "user_")
 	require.NotContains(t, compatSID, "account_")
 
-	// 原生 Gemini 裸请求默认不额外注入 sessionId，但显式携带下游会话头时注入
+	// 2.37.0 Hub 实抓：原生 Gemini 请求总是携带 sessionId（有符号 int64），下游会话头只影响派生值。
 	bareGeminiMap, err := prepareGeminiRequestPayload([]byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`), oauthAcc, "", false)
 	require.NoError(t, err)
-	_, hasBareSID := bareGeminiMap["sessionId"]
-	require.False(t, hasBareSID)
+	bareSID, _ := bareGeminiMap["sessionId"].(string)
+	_, convErr = strconv.ParseInt(bareSID, 10, 64)
+	require.NoError(t, convErr, "bare Gemini request must carry a signed int64 sessionId, got %q", bareSID)
 
 	hintedGeminiMap, err := prepareGeminiRequestPayload([]byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`), oauthAcc, "sess-header-123", false)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(hintedGeminiMap["sessionId"].(string), "-"))
+	hintedSID, _ := hintedGeminiMap["sessionId"].(string)
+	_, convErr = strconv.ParseInt(hintedSID, 10, 64)
+	require.NoError(t, convErr)
+	require.NotEqual(t, bareSID, hintedSID)
 
 	// 修复 5：AccountTestService 对 Antigravity Upstream 走 /v1/messages 中转测活，且 APIKey Gemini 测活应用 HeaderOverrides
 	testUpstream := &tlsCapturingUpstreamStub{

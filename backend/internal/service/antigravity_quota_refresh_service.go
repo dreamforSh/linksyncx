@@ -1,0 +1,321 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log/slog"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+)
+
+// Antigravity 额度后台刷新与共享（对齐 Codex 的用量快照 + 自动停调）：
+//
+//   - 共享：每次成功的额度查询（后台刷新或管理员查看）都把余量快照写进 Redis（antigravity:quota:{id}），
+//     各实例定时从 Redis 拉回进程内快照，选号时多实例看到同一份余量；
+//   - 刷新：leader 实例按间隔（gateway.antigravity_quota_refresh_interval_seconds，默认 600s，0 关闭）
+//     主动查询所有可调度的 Antigravity OAuth 账号，不再只在有人打开账号页时才刷新；
+//   - 自动冷却：某个配额分组剩余为 0 且重置时间在未来时，按该分组的模型写入模型级限流（reason=quota_exhausted），
+//     到重置时间自动恢复；提前恢复（升级、重置）时下一轮刷新看到余量回升会立即清掉这条冷却。
+const (
+	antigravityQuotaRefreshLeaderKey   = "antigravity:quota:refresh:leader"
+	antigravityQuotaPullInterval       = time.Minute
+	antigravityQuotaRefreshConcurrency = 4
+	antigravityQuotaExhaustedReason    = "quota_exhausted"
+	// antigravityQuotaRecoveredFraction 以上视为分组已恢复，可以清掉此前因耗尽写入的冷却。
+	antigravityQuotaRecoveredFraction = 0.02
+	antigravityQuotaMaxCooldown       = 8 * 24 * time.Hour
+	defaultAntigravityQuotaRefresh    = 10 * time.Minute
+)
+
+// AntigravityQuotaHeadroomCache 是额度余量快照的热存储（Redis，多实例共享）。
+type AntigravityQuotaHeadroomCache interface {
+	SetAntigravityQuotaHeadroom(ctx context.Context, accountID int64, payload []byte, ttl time.Duration) error
+	GetAntigravityQuotaHeadroom(ctx context.Context, accountIDs []int64) (map[int64][]byte, error)
+}
+
+type antigravityQuotaHeadroomWire struct {
+	ObservedAt time.Time                         `json:"observed_at"`
+	Groups     []antigravityQuotaHeadroomWireGrp `json:"groups"`
+}
+
+type antigravityQuotaHeadroomWireGrp struct {
+	Family    string    `json:"family,omitempty"`
+	Models    []string  `json:"models,omitempty"`
+	Remaining float64   `json:"remaining"`
+	ResetAt   time.Time `json:"reset_at,omitzero"`
+}
+
+func encodeAntigravityQuotaHeadroom(snap *antigravityQuotaHeadroomSnapshot) ([]byte, error) {
+	wire := antigravityQuotaHeadroomWire{ObservedAt: snap.observedAt, Groups: make([]antigravityQuotaHeadroomWireGrp, len(snap.groups))}
+	for i, g := range snap.groups {
+		wire.Groups[i] = antigravityQuotaHeadroomWireGrp{Family: g.family, Models: g.models, Remaining: g.remaining, ResetAt: g.resetAt}
+	}
+	return json.Marshal(wire)
+}
+
+func decodeAntigravityQuotaHeadroom(payload []byte) (*antigravityQuotaHeadroomSnapshot, error) {
+	var wire antigravityQuotaHeadroomWire
+	if err := json.Unmarshal(payload, &wire); err != nil {
+		return nil, err
+	}
+	snap := &antigravityQuotaHeadroomSnapshot{observedAt: wire.ObservedAt, groups: make([]antigravityQuotaHeadroomGroup, len(wire.Groups))}
+	for i, g := range wire.Groups {
+		snap.groups[i] = antigravityQuotaHeadroomGroup{family: g.Family, models: g.Models, remaining: g.Remaining, resetAt: g.ResetAt}
+	}
+	return snap, nil
+}
+
+// antigravityQuotaHeadroomPublisher 由后台刷新服务启动时注入：每次记录快照后异步写 Redis。
+var antigravityQuotaHeadroomPublisher atomic.Pointer[AntigravityQuotaRefreshService]
+
+func publishAntigravityQuotaHeadroom(accountID int64, snap *antigravityQuotaHeadroomSnapshot) {
+	svc := antigravityQuotaHeadroomPublisher.Load()
+	if svc == nil || svc.cache == nil || snap == nil {
+		return
+	}
+	payload, err := encodeAntigravityQuotaHeadroom(snap)
+	if err != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := svc.cache.SetAntigravityQuotaHeadroom(ctx, accountID, payload, antigravityQuotaHeadroomMaxAge); err != nil {
+			slog.Debug("antigravity_quota_headroom_publish_failed", "account_id", accountID, "error", err)
+		}
+	}()
+}
+
+// mergeAntigravityQuotaHeadroom 用更新的快照覆盖进程内快照（observedAt 更晚才覆盖）。
+func mergeAntigravityQuotaHeadroom(accountID int64, snap *antigravityQuotaHeadroomSnapshot) {
+	if accountID <= 0 || snap == nil {
+		return
+	}
+	if value, ok := antigravityQuotaHeadroomRegistry.Load(accountID); ok {
+		if current, ok := value.(*antigravityQuotaHeadroomSnapshot); ok && current != nil && !snap.observedAt.After(current.observedAt) {
+			return
+		}
+	}
+	antigravityQuotaHeadroomRegistry.Store(accountID, snap)
+}
+
+// AntigravityQuotaRefreshService 后台刷新 Antigravity 额度并在多实例间共享余量快照。
+type AntigravityQuotaRefreshService struct {
+	accountRepo  AccountRepository
+	usageService *AccountUsageService
+	gateway      *AntigravityGatewayService
+	cache        AntigravityQuotaHeadroomCache
+	lockCache    LeaderLockCache
+	db           *sql.DB
+	interval     time.Duration
+	owner        string
+
+	stopOnce sync.Once
+	stop     chan struct{}
+	wg       sync.WaitGroup
+}
+
+// antigravityQuotaRefreshInterval 解析 gateway.antigravity_quota_refresh_interval_seconds：负数关闭，0 用默认 10 分钟。
+func antigravityQuotaRefreshInterval(cfg *config.Config) time.Duration {
+	if cfg == nil {
+		return defaultAntigravityQuotaRefresh
+	}
+	seconds := cfg.Gateway.AntigravityQuotaRefreshIntervalSeconds
+	switch {
+	case seconds < 0:
+		return 0
+	case seconds == 0:
+		return defaultAntigravityQuotaRefresh
+	default:
+		return time.Duration(seconds) * time.Second
+	}
+}
+
+// ProvideAntigravityQuotaRefreshService 创建并启动后台刷新服务。
+func ProvideAntigravityQuotaRefreshService(
+	accountRepo AccountRepository,
+	usageService *AccountUsageService,
+	gateway *AntigravityGatewayService,
+	cache AntigravityQuotaHeadroomCache,
+	lockCache LeaderLockCache,
+	db *sql.DB,
+	cfg *config.Config,
+) *AntigravityQuotaRefreshService {
+	svc := &AntigravityQuotaRefreshService{
+		accountRepo:  accountRepo,
+		usageService: usageService,
+		gateway:      gateway,
+		cache:        cache,
+		lockCache:    lockCache,
+		db:           db,
+		interval:     antigravityQuotaRefreshInterval(cfg),
+		owner:        "ag-quota-" + strconv.FormatInt(time.Now().UnixNano(), 36),
+		stop:         make(chan struct{}),
+	}
+	svc.Start()
+	return svc
+}
+
+// Start 启动 Redis 拉取循环与（可选的）leader 刷新循环。
+func (s *AntigravityQuotaRefreshService) Start() {
+	if s == nil || s.accountRepo == nil {
+		return
+	}
+	antigravityQuotaHeadroomPublisher.Store(s)
+	if s.cache != nil {
+		s.wg.Add(1)
+		go s.loop(antigravityQuotaPullInterval, s.pullShared)
+	}
+	if s.interval > 0 && s.usageService != nil {
+		s.wg.Add(1)
+		go s.loop(s.interval, s.refreshAll)
+	}
+}
+
+// Stop 停止后台循环。
+func (s *AntigravityQuotaRefreshService) Stop() {
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		antigravityQuotaHeadroomPublisher.CompareAndSwap(s, nil)
+		close(s.stop)
+	})
+	s.wg.Wait()
+}
+
+func (s *AntigravityQuotaRefreshService) loop(interval time.Duration, run func(context.Context)) {
+	defer s.wg.Done()
+	// 启动后错开一小段再跑第一轮，避开进程启动高峰。
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-timer.C:
+			ctx, cancel := context.WithTimeout(context.Background(), interval)
+			run(ctx)
+			cancel()
+			timer.Reset(interval)
+		}
+	}
+}
+
+func (s *AntigravityQuotaRefreshService) refreshableAccounts(ctx context.Context) []Account {
+	accounts, err := s.accountRepo.ListByPlatform(ctx, PlatformAntigravity)
+	if err != nil {
+		slog.Warn("antigravity_quota_refresh_list_failed", "error", err)
+		return nil
+	}
+	out := accounts[:0]
+	for _, account := range accounts {
+		if account.IsActive() && account.Schedulable && account.IsAntigravityOAuthOrSetupToken() {
+			out = append(out, account)
+		}
+	}
+	return out
+}
+
+// pullShared 从 Redis 拉回其它实例写入的余量快照。
+func (s *AntigravityQuotaRefreshService) pullShared(ctx context.Context) {
+	accounts := s.refreshableAccounts(ctx)
+	if len(accounts) == 0 {
+		return
+	}
+	ids := make([]int64, len(accounts))
+	for i := range accounts {
+		ids[i] = accounts[i].ID
+	}
+	payloads, err := s.cache.GetAntigravityQuotaHeadroom(ctx, ids)
+	if err != nil {
+		slog.Debug("antigravity_quota_headroom_pull_failed", "error", err)
+		return
+	}
+	for id, payload := range payloads {
+		if snap, err := decodeAntigravityQuotaHeadroom(payload); err == nil {
+			mergeAntigravityQuotaHeadroom(id, snap)
+		}
+	}
+}
+
+// refreshAll 由 leader 主动查询全部可调度账号的额度，并按耗尽 / 恢复调整模型级冷却。
+func (s *AntigravityQuotaRefreshService) refreshAll(ctx context.Context) {
+	release, ok := tryAcquireSingletonLeaderLock(ctx, s.lockCache, s.db, antigravityQuotaRefreshLeaderKey, s.owner, s.interval)
+	if !ok {
+		return
+	}
+	defer release()
+
+	accounts := s.refreshableAccounts(ctx)
+	sem := make(chan struct{}, antigravityQuotaRefreshConcurrency)
+	var wg sync.WaitGroup
+	for i := range accounts {
+		account := accounts[i]
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case <-s.stop:
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			usage, err := s.usageService.getAntigravityUsage(ctx, &account, true)
+			if err != nil || usage == nil {
+				return
+			}
+			s.applyQuotaCooldowns(ctx, &account, usage, time.Now())
+		}()
+	}
+	wg.Wait()
+}
+
+// applyQuotaCooldowns 分组耗尽 → 写模型级冷却到重置时间；分组恢复 → 清掉此前因耗尽写入的冷却。
+func (s *AntigravityQuotaRefreshService) applyQuotaCooldowns(ctx context.Context, account *Account, usage *UsageInfo, now time.Time) {
+	if s.gateway == nil || account == nil || usage == nil || usage.Error != "" || usage.IsForbidden || usage.NeedsReauth {
+		return
+	}
+	repo := s.gateway.accountRepo
+	if repo == nil {
+		return
+	}
+	for _, group := range usage.AntigravityQuotaGroups {
+		resetAt, err := time.Parse(time.RFC3339, group.ResetTime)
+		for _, model := range group.Models {
+			if group.RemainingFraction <= 0 && err == nil && resetAt.After(now) && resetAt.Sub(now) <= antigravityQuotaMaxCooldown {
+				s.gateway.setAntigravityModelRateLimits(ctx, repo, account, model, "[antigravity-quota-refresh]", 429, resetAt, false, antigravityQuotaExhaustedReason)
+				continue
+			}
+			if group.RemainingFraction >= antigravityQuotaRecoveredFraction {
+				s.clearExhaustedCooldown(ctx, repo, account, model)
+			}
+		}
+	}
+}
+
+func (s *AntigravityQuotaRefreshService) clearExhaustedCooldown(ctx context.Context, repo AccountRepository, account *Account, model string) {
+	for _, key := range antigravityModelRateLimitKeys(account, model) {
+		if account.modelRateLimitReason(key) != antigravityQuotaExhaustedReason || account.modelRateLimitResetAt(key) == nil {
+			continue
+		}
+		if err := repo.ClearModelRateLimit(ctx, account.ID, key); err != nil {
+			slog.Warn("antigravity_quota_cooldown_clear_failed", "account_id", account.ID, "model", key, "error", err)
+			continue
+		}
+		clearAccountModelRateLimitSnapshot(account, key)
+		if s.gateway.schedulerSnapshot != nil {
+			_ = s.gateway.schedulerSnapshot.UpdateAccountInCache(ctx, account)
+		}
+		slog.Info("antigravity_quota_cooldown_cleared", "account_id", account.ID, "model", key)
+	}
+}

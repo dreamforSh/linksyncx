@@ -406,13 +406,13 @@ func antigravityGoDevice(osName, arch string) (goos, goarch, platform string) {
 	}
 }
 
-// withAntigravityDevice 把账号设备画像放进出站 context。未配置时 context 不变，
-// User-Agent 仍是 antigravity/<版本> windows/amd64。
+// withAntigravityDevice 把账号实际出站设备（钉住的画像，或按账号确定性派生的设备）放进出站 context。
+// 非 Antigravity OAuth / setup-token 账号 context 不变，User-Agent 仍是默认 windows/amd64。
 func withAntigravityDevice(ctx context.Context, account *Account) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	p := account.AntigravityDeviceProfile()
+	p := account.AntigravityEffectiveDeviceProfile()
 	goos, goarch, platform := antigravityGoDevice(p.OS, p.Arch)
 	if goos == "" {
 		return ctx

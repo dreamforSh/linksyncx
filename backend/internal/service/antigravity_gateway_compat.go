@@ -214,6 +214,17 @@ func (s *AntigravityGatewayService) forwardAntigravityCompat(
 	account *Account,
 	request antigravityCompatRequest,
 ) (*ForwardResult, error) {
+	result, err := s.forwardAntigravityCompatOnce(ctx, c, account, request)
+	reportAntigravityForwardOutcome(ctx, account, result, err)
+	return result, err
+}
+
+func (s *AntigravityGatewayService) forwardAntigravityCompatOnce(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	request antigravityCompatRequest,
+) (*ForwardResult, error) {
 	ctx = withAntigravityDevice(ctx, account)
 	beginUpstreamResponseModelObservation(c)
 	call, err := s.prepareAntigravityCompatCall(ctx, c, account, request)

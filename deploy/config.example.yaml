@@ -579,6 +579,12 @@ gateway:
   # Antigravity 粘性会话 TTL（秒）：同一会话在该时长内固定命中同一账号，账号不可用时才迁移，每次命中刷新。
   # 默认 86400（24 小时）；0 使用默认值。
   antigravity_sticky_session_ttl_seconds: 86400
+  # Background Antigravity quota refresh interval (seconds). The leader instance refreshes every schedulable
+  # Antigravity OAuth account, shares the remaining-quota snapshot through Redis, and cools down exhausted
+  # quota groups until their reset time. 0 = default 600; negative disables the background refresh.
+  # Antigravity 额度后台刷新间隔（秒）：leader 实例主动刷新可调度账号，余量快照经 Redis 多实例共享，
+  # 耗尽的配额分组冷却到重置时间后自动恢复。0 使用默认 600；负数关闭后台刷新。
+  antigravity_quota_refresh_interval_seconds: 600
   # Stream data interval timeout (seconds), 0=disable
   # 流数据间隔超时（秒），0=禁用
   stream_data_interval_timeout: 180

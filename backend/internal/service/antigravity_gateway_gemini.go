@@ -42,6 +42,12 @@ func WithForwardGeminiSession(groupID int64, sessionHash string) ForwardGeminiOp
 }
 
 func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte, isStickySession bool, options ...ForwardGeminiOption) (*ForwardResult, error) {
+	result, err := s.forwardGemini(ctx, c, account, originalModel, action, stream, body, isStickySession, options...)
+	reportAntigravityForwardOutcome(ctx, account, result, err)
+	return result, err
+}
+
+func (s *AntigravityGatewayService) forwardGemini(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte, isStickySession bool, options ...ForwardGeminiOption) (*ForwardResult, error) {
 	ctx = withAntigravityDevice(ctx, account)
 	beginUpstreamResponseModelObservation(c)
 	startTime := time.Now()

@@ -3,13 +3,14 @@ package antigravity
 // Gemini v1internal 请求/响应类型定义
 
 // V1InternalRequest v1internal 请求包装
+// 字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致：project, requestId, request, model, userAgent, requestType。
 type V1InternalRequest struct {
 	Project     string        `json:"project"`
 	RequestID   string        `json:"requestId"`
+	Request     GeminiRequest `json:"request"`
+	Model       string        `json:"model"`
 	UserAgent   string        `json:"userAgent"`
 	RequestType string        `json:"requestType,omitempty"`
-	Model       string        `json:"model"`
-	Request     GeminiRequest `json:"request"`
 }
 
 // GeminiRequest Gemini 请求内容

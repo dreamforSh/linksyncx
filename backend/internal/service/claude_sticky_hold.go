@@ -406,6 +406,11 @@ func (s *GatewayService) selectBoundClaudeAccount(ctx context.Context, stickyAcc
 		s.isAccountBlockedBySchedulingThreshold(ctx, account) {
 		return nil, nil, false
 	}
+	// 粘性逃逸：绑定的 Antigravity 账号持续不健康（错误率 / TTFT 越过阈值）时不再硬守，交回原流程换号。
+	if reason := antigravityStickyEscapeReason(account); reason != "" {
+		logAntigravityStickyEscape(account, reason, shortSessionHash(env.sessionHash))
+		return nil, nil, false
+	}
 	if account.RateLimitResetAt != nil && now.Before(*account.RateLimitResetAt) {
 		left := account.RateLimitResetAt.Sub(now)
 		if account.Platform == PlatformAntigravity {

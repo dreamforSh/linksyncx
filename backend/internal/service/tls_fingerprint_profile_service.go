@@ -258,13 +258,9 @@ func accountPreferredTLSOS(account *Account) string {
 	}
 	switch account.Platform {
 	case PlatformAntigravity:
-		if dp := account.AntigravityDeviceProfile(); dp.OS != "" {
+		// 钉住的画像或按账号派生的设备：与出站 UA / Client-Metadata / platform 枚举同源。
+		if dp := account.AntigravityEffectiveDeviceProfile(); dp.OS != "" {
 			return canonicalTLSOS(dp.OS)
-		}
-		if account.IsAntigravityOAuthOrSetupToken() {
-			// 未显式钉住设备时，Antigravity OAuth 出站 UA (windows/amd64)、Client-Metadata (WINDOWS)
-			// 与请求体 Platform (WINDOWS_AMD64) 均固定呈现 Windows；优先选择匹配的 Windows 模板。
-			return "windows"
 		}
 	case PlatformAnthropic:
 		if dp := account.ClaudeDeviceProfile(); dp.OS != "" {

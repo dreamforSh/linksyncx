@@ -458,7 +458,7 @@ func TestAntigravityDeviceProfile(t *testing.T) {
 	require.Equal(t, DeviceProfile{OS: "MacOS", Arch: "arm64"}, account.AntigravityDeviceProfile())
 	ctx := withAntigravityDevice(context.Background(), account)
 	require.Equal(t, "DARWIN_ARM64", antigravity.DevicePlatformFromContext(ctx))
-	require.Contains(t, antigravity.GetUserAgentForContext(ctx), " darwin/arm64")
+	require.Contains(t, antigravity.GetUserAgentForContext(ctx), " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)")
 
 	setup := &Account{Platform: PlatformAntigravity, Type: AccountTypeSetupToken, Credentials: map[string]any{
 		credKeyDeviceOS: "Linux", credKeyDeviceArch: "x64",
@@ -505,7 +505,7 @@ func TestAntigravityDeviceProfile(t *testing.T) {
 			Platform: PlatformAntigravity, Type: AccountTypeOAuth, Credentials: updates,
 		})
 		require.Equal(t, enumName, antigravity.DevicePlatformFromContext(stamped))
-		require.Contains(t, antigravity.GetUserAgentForContext(stamped), " "+goos+"/"+goarch)
+		require.Contains(t, antigravity.GetUserAgentForContext(stamped), "os_type="+goos+"; arch="+goarch)
 		seen[p] = true
 	}
 	require.Greater(t, len(seen), 2, "generator must produce diverse devices")

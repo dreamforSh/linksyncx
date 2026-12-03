@@ -16,7 +16,7 @@ import (
 )
 
 func TestBuildUserAgentUsesHubClientFamily(t *testing.T) {
-	if got := BuildUserAgent(" 2.23.0 "); got != "antigravity/hub/2.23.0 windows/amd64" {
+	if got := BuildUserAgent(" 2.23.0 "); got != "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
 		t.Fatalf("Hub client family must be sent with the configured version: %q", got)
 	}
 }
@@ -29,11 +29,11 @@ func TestBuildUserAgentValidatesCustomVersion(t *testing.T) {
 		version string
 		want    string
 	}{
-		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 windows/amd64"},
-		{version: "", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "hub/3.4.5", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "3.4", want: "antigravity/hub/2.23.0 windows/amd64"},
-		{version: "3.4.5\r\nInjected: header", want: "antigravity/hub/2.23.0 windows/amd64"},
+		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
+		{version: "", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
+		{version: "hub/3.4.5", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
+		{version: "3.4", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
+		{version: "3.4.5\r\nInjected: header", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			if got := BuildUserAgent(tc.version); got != tc.want {
@@ -66,15 +66,15 @@ func TestGetUserAgentForContextPreservesVersionOverride(t *testing.T) {
 		version string
 		want    string
 	}{
-		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 windows/amd64"},
-		{version: "invalid", want: "antigravity/hub/2.23.0 windows/amd64"},
+		{version: " 3.4.5 ", want: "antigravity/hub/3.4.5 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
+		{version: "invalid", want: "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)"},
 	} {
 		ctx := context.WithValue(context.Background(), userAgentVersionTestContextKey{}, tc.version)
 		if got := GetUserAgentForContext(ctx); got != tc.want {
 			t.Fatalf("context version override must use Hub family: got %q, want %q", got, tc.want)
 		}
 	}
-	if got := GetUserAgentForContext(nil); got != "antigravity/hub/2.23.0 windows/amd64" {
+	if got := GetUserAgentForContext(nil); got != "antigravity/hub/2.23.0 (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
 		t.Fatalf("nil context must keep the default Hub user agent: %q", got)
 	}
 }
@@ -85,7 +85,7 @@ func TestGetUserAgentEnvironmentOverride(t *testing.T) {
 		if got := GetDefaultUserAgentVersion(); got != expected {
 			t.Fatalf("environment version must be loaded during initialization: got %q, want %q", got, expected)
 		}
-		if got := GetUserAgent(); got != "antigravity/hub/"+expected+" windows/amd64" {
+		if got := GetUserAgent(); got != "antigravity/hub/"+expected+" (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
 			t.Fatalf("environment override must keep Hub family: %q", got)
 		}
 		return
@@ -796,7 +796,7 @@ func TestConstants_值正确(t *testing.T) {
 	if RedirectURI != "http://localhost:8085/callback" {
 		t.Errorf("RedirectURI 不匹配: got %s", RedirectURI)
 	}
-	if GetUserAgent() != "antigravity/hub/"+DefaultUserAgentVersion+" windows/amd64" {
+	if GetUserAgent() != "antigravity/hub/"+DefaultUserAgentVersion+" (aidev_client; os_type=windows; arch=amd64; cl=1033035865)" {
 		t.Errorf("UserAgent 不匹配: got %s", GetUserAgent())
 	}
 	if SessionTTL != 30*time.Minute {
@@ -825,7 +825,7 @@ func TestScopes_包含必要范围(t *testing.T) {
 
 func TestWithDeviceIdentity_UserAgentAndPlatform(t *testing.T) {
 	ctx := WithDeviceIdentity(context.Background(), "darwin", "arm64", "DARWIN_ARM64")
-	if got, want := GetUserAgentForContext(ctx), "antigravity/hub/"+GetUserAgentVersionForContext(ctx)+" darwin/arm64"; got != want {
+	if got, want := GetUserAgentForContext(ctx), "antigravity/hub/"+GetUserAgentVersionForContext(ctx)+" (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"; got != want {
 		t.Fatalf("user agent = %q, want %q", got, want)
 	}
 	if got := DevicePlatformFromContext(ctx); got != "DARWIN_ARM64" {
@@ -841,7 +841,7 @@ func TestWithDeviceIdentity_UserAgentAndPlatform(t *testing.T) {
 	if GetUserAgentForContext(mismatched) != GetUserAgent() || DevicePlatformFromContext(mismatched) != "" {
 		t.Fatal("a platform that disagrees with the OS/arch pair must be ignored")
 	}
-	if DevicePlatformFromContext(context.Background()) != "" || !strings.HasSuffix(GetUserAgent(), " windows/amd64") {
+	if DevicePlatformFromContext(context.Background()) != "" || !strings.HasSuffix(GetUserAgent(), " (aidev_client; os_type=windows; arch=amd64; cl=1033035865)") {
 		t.Fatalf("default device changed: %s", GetUserAgent())
 	}
 	if WithDeviceIdentity(nil, "plan9", "amd64", "") != nil {

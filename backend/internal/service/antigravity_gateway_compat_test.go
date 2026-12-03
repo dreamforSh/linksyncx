@@ -817,7 +817,8 @@ func TestAntigravityCompatRoutesByMappedModelFamily(t *testing.T) {
 		model         string
 		wantSessionID bool
 	}{
-		{model: "gemini-3.1-pro-high", wantSessionID: false},
+		// 2.37.0 Hub 实抓：Gemini 模型的生成请求同样携带 sessionId。
+		{model: "gemini-3.1-pro-high", wantSessionID: true},
 		{model: "claude-sonnet-4-5", wantSessionID: true},
 	}
 

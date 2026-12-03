@@ -135,6 +135,7 @@ func provideCleanup(
 	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
 	upstreamBillingProbe *service.UpstreamBillingProbeService,
 	ollamaCloudUsage *service.OllamaCloudUsageService,
+	antigravityQuotaRefresh *service.AntigravityQuotaRefreshService,
 	opencodeGoUsage *service.OpenCodeGoUsageService,
 	auditLog *service.AuditLogService,
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
@@ -408,6 +409,12 @@ func provideCleanup(
 			{"OllamaCloudUsageService", func() error {
 				if ollamaCloudUsage != nil {
 					ollamaCloudUsage.Stop()
+				}
+				return nil
+			}},
+			{"AntigravityQuotaRefreshService", func() error {
+				if antigravityQuotaRefresh != nil {
+					antigravityQuotaRefresh.Stop()
 				}
 				return nil
 			}},

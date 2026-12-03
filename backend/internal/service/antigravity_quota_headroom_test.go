@@ -14,7 +14,7 @@ func headroomTestUsage(groups ...AntigravityQuotaGroup) *UsageInfo {
 func TestAntigravityQuotaHeadroomMatchesModelThenFamily(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	reset := now.Add(time.Hour).Format(time.RFC3339)
-	const accountID = 910001
+	const accountID int64 = 910001
 	t.Cleanup(func() { antigravityQuotaHeadroomRegistry.Delete(accountID) })
 
 	recordAntigravityQuotaHeadroom(accountID, headroomTestUsage(
@@ -47,7 +47,7 @@ func TestAntigravityQuotaHeadroomMatchesModelThenFamily(t *testing.T) {
 
 func TestRecordAntigravityQuotaHeadroomSkipsErrorsAndClearsEmpty(t *testing.T) {
 	now := time.Now()
-	const accountID = 910002
+	const accountID int64 = 910002
 	t.Cleanup(func() { antigravityQuotaHeadroomRegistry.Delete(accountID) })
 
 	recordAntigravityQuotaHeadroom(accountID, headroomTestUsage(

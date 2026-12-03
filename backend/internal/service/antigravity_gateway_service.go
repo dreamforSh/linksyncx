@@ -21,7 +21,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 )
 
@@ -1056,17 +1055,14 @@ func ensureGeminiRequestSessionID(request map[string]any, account *Account, clie
 	if request == nil {
 		return
 	}
-	rawBodyHint, hasBodySessionID := request["sessionId"].(string)
+	rawBodyHint, _ := request["sessionId"].(string)
 	rawHint := strings.TrimSpace(rawBodyHint)
 	if rawHint == "" {
 		rawHint = strings.TrimSpace(clientSessionHint)
 	}
 	mask := account != nil && account.IsSessionIDMaskingEnabled()
-	// Gemini 模型家族请求在未显式携带 sessionId、无下游会话线索（metadata.user_id / 会话头）且未开启会话伪装时，
-	// 保持不携带 sessionId 的上游契约；一旦存在异构会话线索或开启了 15 分钟伪装，则净化并派生官方格式会话 ID。
-	if (!hasBodySessionID || strings.TrimSpace(rawBodyHint) == "") && rawHint == "" && !mask {
-		return
-	}
+	// 2.37.0 Hub 实抓：生成请求总是携带 sessionId（有符号 int64 十进制）。没有下游会话线索时按账号种子
+	// + 首条用户消息派生，同一对话稳定、不同账号隔离；开启 15 分钟伪装时整个账号共用一个会话 ID。
 	seed := antigravityAccountSessionSeed(account)
 	request["sessionId"] = antigravity.DeriveAntigravitySessionID(
 		rawHint,
@@ -1101,13 +1097,21 @@ func marshalWrappedV1InternalRequest(projectID, model string, request any) ([]by
 	if projectID == "" {
 		return nil, errAntigravityProjectIDRequired
 	}
-	wrapped := map[string]any{
-		"project":     projectID,
-		"requestId":   "agent-" + uuid.NewString(),
-		"userAgent":   "antigravity", // 固定值，与官方客户端一致
-		"requestType": "agent",
-		"model":       model,
-		"request":     request,
+	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致。
+	wrapped := struct {
+		Project     string `json:"project"`
+		RequestID   string `json:"requestId"`
+		Request     any    `json:"request"`
+		Model       string `json:"model"`
+		UserAgent   string `json:"userAgent"`
+		RequestType string `json:"requestType"`
+	}{
+		Project:     projectID,
+		RequestID:   antigravityAgentRequestIDForPayload(request),
+		Request:     request,
+		Model:       model,
+		UserAgent:   "antigravity", // 固定值，与官方客户端一致
+		RequestType: "agent",
 	}
 	return json.Marshal(wrapped)
 }
@@ -1129,4 +1133,29 @@ func (s *AntigravityGatewayService) unwrapV1InternalResponse(body []byte) ([]byt
 		return []byte(result.Raw), nil
 	}
 	return body, nil
+}
+
+// antigravityAgentRequestIDForPayload 为原生 Gemini 请求构造官方同形的 requestId：
+// 对话键取 sessionId + 首条用户消息，步号取用户消息条数（见 antigravity.BuildAgentRequestID）。
+func antigravityAgentRequestIDForPayload(request any) string {
+	key, turns := "", 1
+	if m, ok := request.(map[string]any); ok {
+		sessionID, _ := m["sessionId"].(string)
+		key = sessionID + "\x00" + extractFirstGeminiUserText(m)
+		turns = countGeminiUserContents(m)
+	}
+	return antigravity.BuildAgentRequestID(key, turns, time.Now())
+}
+
+func countGeminiUserContents(request map[string]any) int {
+	contents, _ := request["contents"].([]any)
+	n := 0
+	for _, raw := range contents {
+		if c, ok := raw.(map[string]any); ok {
+			if role, _ := c["role"].(string); role == "user" || role == "" {
+				n++
+			}
+		}
+	}
+	return n
 }

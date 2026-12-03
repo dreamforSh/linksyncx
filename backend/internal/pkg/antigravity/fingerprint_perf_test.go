@@ -154,11 +154,11 @@ func TestClient_AllEndpointsCarryConsistentDeviceIdentity(t *testing.T) {
 		t.Fatalf("NewClientWithTLS: %v", err)
 	}
 
-	// 1) 未钉设备时：UA (windows/amd64)、Client-Metadata (WINDOWS)、请求体 Platform (WINDOWS_AMD64) 三端自洽
+	// 1) 未钉设备时：UA 呈现 windows/amd64；2.37.0 Hub 实抓 loadCodeAssist 不带 Client-Metadata 与 platform。
 	if _, _, err := client.LoadCodeAssist(context.Background(), "tok"); err != nil {
 		t.Fatalf("LoadCodeAssist default: %v", err)
 	}
-	if !strings.HasSuffix(seenLoadUA, " windows/amd64") || !strings.Contains(seenLoadClientMeta, `"platform":"WINDOWS"`) || seenLoadPlatform != "WINDOWS_AMD64" {
+	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=windows; arch=amd64; cl=1033035865)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
 		t.Fatalf("default identity mismatch: ua=%q meta=%q bodyPlatform=%q", seenLoadUA, seenLoadClientMeta, seenLoadPlatform)
 	}
 
@@ -169,19 +169,19 @@ func TestClient_AllEndpointsCarryConsistentDeviceIdentity(t *testing.T) {
 		t.Fatalf("expected default OnboardUser platform WINDOWS_AMD64, got %q", seenOnboardPlatform)
 	}
 
-	// 2) 钉住 darwin/arm64 时：三端同步切换为 darwin/arm64 + MACOS + DARWIN_ARM64
+	// 2) 钉住 darwin/arm64 时：UA 切换为 darwin/arm64，onboardUser 的 platform 同步为 DARWIN_ARM64。
 	darwinCtx := WithDeviceIdentity(context.Background(), "darwin", "arm64", "DARWIN_ARM64")
 	if _, _, err := client.LoadCodeAssist(darwinCtx, "tok"); err != nil {
 		t.Fatalf("LoadCodeAssist darwin: %v", err)
 	}
-	if !strings.HasSuffix(seenLoadUA, " darwin/arm64") || !strings.Contains(seenLoadClientMeta, `"platform":"MACOS"`) || seenLoadPlatform != "DARWIN_ARM64" {
+	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
 		t.Fatalf("darwin identity mismatch: ua=%q meta=%q bodyPlatform=%q", seenLoadUA, seenLoadClientMeta, seenLoadPlatform)
 	}
 
 	if _, err := client.OnboardUser(darwinCtx, "tok", "free-tier"); err != nil {
 		t.Fatalf("OnboardUser darwin: %v", err)
 	}
-	if !strings.HasSuffix(seenOnboardUA, " darwin/arm64") || !strings.Contains(seenOnboardClientMeta, `"platform":"MACOS"`) || seenOnboardPlatform != "DARWIN_ARM64" {
+	if !strings.HasSuffix(seenOnboardUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") || seenOnboardClientMeta != "" || seenOnboardPlatform != "DARWIN_ARM64" {
 		t.Fatalf("darwin onboard mismatch: ua=%q meta=%q bodyPlatform=%q", seenOnboardUA, seenOnboardClientMeta, seenOnboardPlatform)
 	}
 }
