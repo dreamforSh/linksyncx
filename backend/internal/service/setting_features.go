@@ -549,23 +549,69 @@ func (s *SettingService) GetTencentCaptchaConfig(ctx context.Context) TencentCap
 	return config.Tencent
 }
 
+// identityPatchCacheTTL 与 Antigravity UA 版本等运行时设置一致：本实例保存设置时立即刷新，其它实例最长 60s 后生效。
+const (
+	identityPatchCacheTTL      = 60 * time.Second
+	identityPatchErrorCacheTTL = 5 * time.Second
+	identityPatchDBTimeout     = 5 * time.Second
+)
+
+type cachedIdentityPatchSettings struct {
+	enabled   bool
+	prompt    string
+	expiresAt int64
+}
+
+// identityPatchSettings 返回身份补丁开关与提示词。Antigravity 的 Claude 请求每次都要读，
+// 原来每个请求直接查两次数据库；这里加进程内缓存 + singleflight，读取语义与原实现相同：
+// 开关读取失败（含未设置）视为开启，提示词读取失败视为空。
+func (s *SettingService) identityPatchSettings(ctx context.Context) (bool, string) {
+	if cached, ok := s.identityPatchCache.Load().(*cachedIdentityPatchSettings); ok && cached != nil &&
+		time.Now().UnixNano() < cached.expiresAt {
+		return cached.enabled, cached.prompt
+	}
+	result, _, _ := s.identityPatchSF.Do("identity_patch", func() (any, error) {
+		if cached, ok := s.identityPatchCache.Load().(*cachedIdentityPatchSettings); ok && cached != nil &&
+			time.Now().UnixNano() < cached.expiresAt {
+			return cached, nil
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), identityPatchDBTimeout)
+		defer cancel()
+		ttl := identityPatchCacheTTL
+		entry := &cachedIdentityPatchSettings{enabled: true}
+		if value, err := s.settingRepo.GetValue(dbCtx, SettingKeyEnableIdentityPatch); err == nil {
+			entry.enabled = value == "true"
+		} else if !errors.Is(err, ErrSettingNotFound) {
+			ttl = identityPatchErrorCacheTTL
+		}
+		if value, err := s.settingRepo.GetValue(dbCtx, SettingKeyIdentityPatchPrompt); err == nil {
+			entry.prompt = value
+		} else if !errors.Is(err, ErrSettingNotFound) {
+			ttl = identityPatchErrorCacheTTL
+		}
+		entry.expiresAt = time.Now().Add(ttl).UnixNano()
+		s.identityPatchCache.Store(entry)
+		return entry, nil
+	})
+	if entry, ok := result.(*cachedIdentityPatchSettings); ok && entry != nil {
+		return entry.enabled, entry.prompt
+	}
+	return true, ""
+}
+
 // IsIdentityPatchEnabled 检查是否启用身份补丁（Claude -> Gemini systemInstruction 注入）
 func (s *SettingService) IsIdentityPatchEnabled(ctx context.Context) bool {
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyEnableIdentityPatch)
-	if err != nil {
-		// 默认开启，保持兼容
-		return true
-	}
-	return value == "true"
+	enabled, _ := s.identityPatchSettings(ctx)
+	return enabled
 }
 
 // GetIdentityPatchPrompt 获取自定义身份补丁提示词（为空表示使用内置默认模板）
 func (s *SettingService) GetIdentityPatchPrompt(ctx context.Context) string {
-	value, err := s.settingRepo.GetValue(ctx, SettingKeyIdentityPatchPrompt)
-	if err != nil {
-		return ""
-	}
-	return value
+	_, prompt := s.identityPatchSettings(ctx)
+	return prompt
 }
 
 // GenerateAdminAPIKey 轮换已存在的旧版管理员 API Key，不允许新建。

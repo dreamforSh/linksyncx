@@ -1809,6 +1809,24 @@
             </button>
           </div>
         </div>
+
+        <div
+          v-if="account.type === 'oauth'"
+          class="rounded-lg border border-gray-200 p-4 dark:border-dark-600"
+          data-testid="edit-antigravity-client-profile"
+        >
+          <label class="input-label mb-0">{{ t('admin.accounts.antigravityClientProfile.label') }}</label>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.antigravityClientProfile.hint') }}
+          </p>
+          <div class="mt-3">
+            <Select
+              v-model="antigravityClientProfile"
+              data-testid="edit-antigravity-client-profile-select"
+              :options="antigravityClientProfileOptions"
+            />
+          </div>
+        </div>
       </div>
 
       <!-- Antigravity model restriction (aligned with OpenAI) -->
@@ -4763,6 +4781,14 @@ const editWeeklyResetMode = ref<'rolling' | 'fixed' | null>(null)
 const editWeeklyResetDay = ref<number | null>(null)
 const editWeeklyResetHour = ref<number | null>(null)
 const editResetTimezone = ref<string | null>(null)
+// Antigravity 客户端形态：'' = 跟随全局默认（CLI），cli = 官方 CLI，app = 桌面应用（上下文上限 512k）
+const antigravityClientProfile = ref<'' | 'cli' | 'app'>('')
+const antigravityClientProfileOptions = computed(() => [
+  { value: '' as const, label: t('admin.accounts.antigravityClientProfile.default') },
+  { value: 'cli' as const, label: t('admin.accounts.antigravityClientProfile.cli') },
+  { value: 'app' as const, label: t('admin.accounts.antigravityClientProfile.app') },
+])
+
 const codexFingerprintModeOptions = computed(() => [
   { value: 'off' as CodexFingerprintMode, label: t('admin.accounts.openai.codexFingerprintOff') },
   { value: 'device' as CodexFingerprintMode, label: t('admin.accounts.openai.codexFingerprintDevice') },
@@ -5970,6 +5996,10 @@ function loadQuotaControlSettings(account: Account) {
   tlsFingerprintEnabled.value = account.enable_tls_fingerprint === true
   tlsFingerprintProfileId.value = account.tls_fingerprint_profile_id ?? null
   sessionIdMaskingEnabled.value = account.session_id_masking_enabled === true
+  {
+    const profile = (account.extra as Record<string, unknown> | undefined)?.antigravity_client_profile
+    antigravityClientProfile.value = profile === 'cli' || profile === 'app' ? profile : ''
+  }
   cacheTTLOverrideEnabled.value = false
   cacheTTLOverrideTarget.value = '5m'
   customBaseUrlEnabled.value = false
@@ -6769,6 +6799,11 @@ const handleSubmit = async () => {
         newExtra.session_id_masking_enabled = true
       } else {
         delete newExtra.session_id_masking_enabled
+      }
+      if (props.account.type === 'oauth' && antigravityClientProfile.value) {
+        newExtra.antigravity_client_profile = antigravityClientProfile.value
+      } else {
+        delete newExtra.antigravity_client_profile
       }
       updatePayload.extra = newExtra
     }

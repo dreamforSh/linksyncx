@@ -160,6 +160,8 @@ func firstUserMessageText(contents []GeminiContent) string {
 }
 
 type TransformOptions struct {
+	// ClientProfile 客户端形态（cli / app，空视为 cli）：决定 request.labels.trajectory_source（实抓 CLI 与 App 只差这一项）。
+	ClientProfile       string
 	EnableIdentityPatch bool
 	// IdentityPatch 可选：自定义注入到 systemInstruction 开头的身份防护提示词；
 	// 为空时使用默认模板（包含 [IDENTITY_PATCH] 及 SYSTEM_PROMPT_BEGIN 标记）。
@@ -317,8 +319,8 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 		innerRequest.Tools = tools
 	}
 
-	// 6. 包装为 v1internal 请求：requestId 与 labels 按对话确定性派生（与 2.37.0 Hub 同形）。
-	identity := BuildAgentRequestIdentity(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), targetModel, time.Now())
+	// 6. 包装为 v1internal 请求：requestId 与 labels 按对话确定性派生（与官方 CLI / App 同形）。
+	identity := BuildAgentRequestIdentity(innerRequest.SessionID+"\x00"+firstUserMessageText(contents), countUserContents(contents), targetModel, opts.ClientProfile, time.Now())
 	innerRequest.Labels = identity.Labels
 	v1Req := V1InternalRequest{
 		Project:     projectID,
@@ -701,13 +703,16 @@ func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDu
 	var parts []GeminiPart
 	strippedThinking := false
 
-	// 尝试解析为字符串
-	var textContent string
-	if err := json.Unmarshal(content, &textContent); err == nil {
-		if textContent != "(no content)" && strings.TrimSpace(textContent) != "" {
-			parts = append(parts, GeminiPart{Text: strings.TrimSpace(textContent)})
+	// 尝试解析为字符串。以 '[' 开头的值不可能解码成字符串（json.Unmarshal 必然报错），
+	// 直接跳过这一遍整段扫描；其余首字节（含 null）仍走原逻辑，结果与逐一尝试完全相同。
+	if jsonFirstByte(content) != '[' {
+		var textContent string
+		if err := json.Unmarshal(content, &textContent); err == nil {
+			if textContent != "(no content)" && strings.TrimSpace(textContent) != "" {
+				parts = append(parts, GeminiPart{Text: strings.TrimSpace(textContent)})
+			}
+			return parts, false, nil
 		}
-		return parts, false, nil
 	}
 
 	// 解析为内容块数组
@@ -827,16 +832,18 @@ func parseToolResultContent(content json.RawMessage, isError bool) string {
 		return "Command executed successfully."
 	}
 
-	// 尝试解析为字符串
-	var str string
-	if err := json.Unmarshal(content, &str); err == nil {
-		if strings.TrimSpace(str) == "" {
-			if isError {
-				return "Tool execution failed with no output."
+	// 尝试解析为字符串（以 '[' 开头的值必然失败，跳过这一遍扫描，结果不变）
+	if jsonFirstByte(content) != '[' {
+		var str string
+		if err := json.Unmarshal(content, &str); err == nil {
+			if strings.TrimSpace(str) == "" {
+				if isError {
+					return "Tool execution failed with no output."
+				}
+				return "Command executed successfully."
 			}
-			return "Command executed successfully."
+			return str
 		}
-		return str
 	}
 
 	// 尝试解析为数组
@@ -863,7 +870,9 @@ func parseToolResultContent(content json.RawMessage, isError bool) string {
 }
 
 func extractToolResultInlineParts(content json.RawMessage) []GeminiPart {
-	if len(content) == 0 {
+	// 只有数组才可能含图片 / 文档块：非数组时解码成 []ContentBlock 要么报错、要么（null）得到空切片，
+	// 两种情况都返回 nil，这里直接跳过整段解码。
+	if len(content) == 0 || jsonFirstByte(content) != '[' {
 		return nil
 	}
 	var innerBlocks []ContentBlock
@@ -1219,4 +1228,17 @@ func countUserContents(contents []GeminiContent) int {
 		}
 	}
 	return n
+}
+
+// jsonFirstByte 返回 JSON 值去掉前导空白后的首字节；全空时返回 0。
+func jsonFirstByte(raw []byte) byte {
+	for _, c := range raw {
+		switch c {
+		case ' ', '\t', '\n', '\r':
+			continue
+		default:
+			return c
+		}
+	}
+	return 0
 }

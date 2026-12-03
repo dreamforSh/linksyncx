@@ -2379,6 +2379,31 @@ describe('EditAccountModal Antigravity 指纹能力对齐', () => {
     wrapper.unmount()
   })
 
+  it('Antigravity OAuth 账号回显与保存客户端形态，选回默认时清除', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'antigravity' as const,
+      type: 'oauth' as const,
+      credentials: { project_id: 'proj-ag' },
+      extra: { antigravity_client_profile: 'app' }
+    }
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="edit-antigravity-client-profile"]').exists()).toBe(true)
+
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({ antigravity_client_profile: 'app' })
+    wrapper.unmount()
+
+    updateAccountMock.mockReset()
+    updateAccountMock.mockResolvedValue(account)
+    const defaultAccount = { ...account, extra: {} }
+    const wrapper2 = mountModal(defaultAccount)
+    await wrapper2.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.antigravity_client_profile).toBeUndefined()
+    wrapper2.unmount()
+  })
+
   it('Antigravity Upstream 账号开放 TLS 指纹但隐藏 OAuth 专属会话伪装', () => {
     const upstreamAccount = {
       ...buildAccount(),

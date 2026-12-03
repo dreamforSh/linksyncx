@@ -315,6 +315,9 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
 	}
+	if rejected, rejectErr := s.rejectAntigravityCompatContextOverflow(c, account, geminiBody); rejected {
+		return nil, rejectErr
+	}
 
 	request.reasoningEffort = ApplyThinkingEnabledFallback(request.reasoningEffort, request.originalBody, mappedModel)
 	proxyURL, err := antigravityCompatProxyURL(account)
@@ -399,7 +402,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBodyForAccountWi
 		if omitIncludeThoughts {
 			removeGeminiIncludeThoughtsFromMap(reqMap)
 		}
-		return marshalWrappedV1InternalRequest(projectID, mappedModel, reqMap)
+		return marshalWrappedV1InternalRequest(projectID, mappedModel, account.AntigravityClientProfile(), reqMap)
 	}
 
 	options := s.getClaudeTransformOptionsForAccount(ctx, c, account)

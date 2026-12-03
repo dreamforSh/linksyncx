@@ -458,7 +458,7 @@ func TestAntigravityDeviceProfile(t *testing.T) {
 	require.Equal(t, DeviceProfile{OS: "MacOS", Arch: "arm64"}, account.AntigravityDeviceProfile())
 	ctx := withAntigravityDevice(context.Background(), account)
 	require.Equal(t, "DARWIN_ARM64", antigravity.DevicePlatformFromContext(ctx))
-	require.Contains(t, antigravity.GetUserAgentForContext(ctx), " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)")
+	require.Contains(t, antigravity.GetUserAgentForContext(ctx), " (aidev_client; os_type=darwin; arch=arm64; cl=1035033525; auth_method=consumer)")
 
 	setup := &Account{Platform: PlatformAntigravity, Type: AccountTypeSetupToken, Credentials: map[string]any{
 		credKeyDeviceOS: "Linux", credKeyDeviceArch: "x64",

@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"strconv"
+	"sync/atomic"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 )
 
 // Antigravity 设备收敛：同一账号的所有出站请求固定呈现同一台设备。
@@ -60,4 +63,42 @@ func pickWeightedDeviceDeterministic[T any](choices []weightedDeviceChoice[T], r
 		n -= c.weight
 	}
 	return choices[len(choices)-1].value
+}
+
+// AntigravityClientProfileExtraKey 是账号级客户端形态（cli / app）的 Extra 键；未设置时用全局默认。
+const AntigravityClientProfileExtraKey = "antigravity_client_profile"
+
+// defaultAntigravityClientProfile 来自 gateway.antigravity_client_profile（默认 cli），启动时设置。
+var defaultAntigravityClientProfile atomic.Value // string
+
+// SetDefaultAntigravityClientProfile 设置全局默认客户端形态；非法值回退 CLI。
+func SetDefaultAntigravityClientProfile(profile string) {
+	normalized := antigravity.NormalizeClientProfile(profile)
+	if normalized == "" {
+		normalized = antigravity.ClientProfileCLI
+	}
+	defaultAntigravityClientProfile.Store(normalized)
+}
+
+// AntigravityClientProfile 返回账号对上游呈现的客户端形态：账号级设置优先，其次全局默认（CLI）。
+func (a *Account) AntigravityClientProfile() string {
+	if a != nil && a.Extra != nil {
+		if raw, ok := a.Extra[AntigravityClientProfileExtraKey].(string); ok {
+			if profile := antigravity.NormalizeClientProfile(raw); profile != "" {
+				return profile
+			}
+		}
+	}
+	if profile, ok := defaultAntigravityClientProfile.Load().(string); ok && profile != "" {
+		return profile
+	}
+	return antigravity.ClientProfileCLI
+}
+
+// AntigravityContextTokenLimit 返回账号形态的上下文上限；0 表示不额外限制（沿用模型自身上限）。
+func (a *Account) AntigravityContextTokenLimit() int {
+	if a.AntigravityClientProfile() == antigravity.ClientProfileApp {
+		return antigravity.AppContextTokenLimit
+	}
+	return 0
 }

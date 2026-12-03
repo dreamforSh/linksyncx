@@ -412,6 +412,9 @@ func withAntigravityDevice(ctx context.Context, account *Account) context.Contex
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if account != nil && account.Platform == PlatformAntigravity {
+		ctx = antigravity.WithClientProfile(ctx, account.AntigravityClientProfile())
+	}
 	p := account.AntigravityEffectiveDeviceProfile()
 	goos, goarch, platform := antigravityGoDevice(p.OS, p.Arch)
 	if goos == "" {

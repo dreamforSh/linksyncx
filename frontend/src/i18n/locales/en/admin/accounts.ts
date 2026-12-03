@@ -294,6 +294,13 @@ export default {
         upstream: 'Upstream',
         upstreamDesc: 'Connect via Base URL + API Key'
       },
+      antigravityClientProfile: {
+        label: 'Client profile',
+        hint: 'Which official Antigravity client this account presents upstream (user agent, request identifiers). CLI is the official agy command-line tool; App is the desktop app, capped at a 512k context.',
+        default: 'Follow global default (CLI)',
+        cli: 'Antigravity CLI (agy)',
+        app: 'Antigravity App (512k context cap)'
+      },
       antigravityProjectIdLabel: 'GCP Project ID (optional)',
       antigravityProjectIdPlaceholder: 'your-gcp-project-id',
       antigravityProjectIdHint:

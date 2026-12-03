@@ -158,7 +158,7 @@ func TestClient_AllEndpointsCarryConsistentDeviceIdentity(t *testing.T) {
 	if _, _, err := client.LoadCodeAssist(context.Background(), "tok"); err != nil {
 		t.Fatalf("LoadCodeAssist default: %v", err)
 	}
-	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=windows; arch=amd64; cl=1033035865)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
+	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=windows; arch=amd64; cl=1035033525; auth_method=consumer)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
 		t.Fatalf("default identity mismatch: ua=%q meta=%q bodyPlatform=%q", seenLoadUA, seenLoadClientMeta, seenLoadPlatform)
 	}
 
@@ -174,14 +174,14 @@ func TestClient_AllEndpointsCarryConsistentDeviceIdentity(t *testing.T) {
 	if _, _, err := client.LoadCodeAssist(darwinCtx, "tok"); err != nil {
 		t.Fatalf("LoadCodeAssist darwin: %v", err)
 	}
-	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
+	if !strings.HasSuffix(seenLoadUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1035033525; auth_method=consumer)") || seenLoadClientMeta != "" || seenLoadPlatform != "" {
 		t.Fatalf("darwin identity mismatch: ua=%q meta=%q bodyPlatform=%q", seenLoadUA, seenLoadClientMeta, seenLoadPlatform)
 	}
 
 	if _, err := client.OnboardUser(darwinCtx, "tok", "free-tier"); err != nil {
 		t.Fatalf("OnboardUser darwin: %v", err)
 	}
-	if !strings.HasSuffix(seenOnboardUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)") || seenOnboardClientMeta != "" || seenOnboardPlatform != "DARWIN_ARM64" {
+	if !strings.HasSuffix(seenOnboardUA, " (aidev_client; os_type=darwin; arch=arm64; cl=1035033525; auth_method=consumer)") || seenOnboardClientMeta != "" || seenOnboardPlatform != "DARWIN_ARM64" {
 		t.Fatalf("darwin onboard mismatch: ua=%q meta=%q bodyPlatform=%q", seenOnboardUA, seenOnboardClientMeta, seenOnboardPlatform)
 	}
 }

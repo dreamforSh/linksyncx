@@ -742,6 +742,12 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 		clientDatelineNormalization:      settings.EnableClientDatelineNormalization,
 		expiresAt:                        time.Now().Add(gatewayForwardingCacheTTL).UnixNano(),
 	})
+	s.identityPatchSF.Forget("identity_patch")
+	s.identityPatchCache.Store(&cachedIdentityPatchSettings{
+		enabled:   settings.EnableIdentityPatch,
+		prompt:    settings.IdentityPatchPrompt,
+		expiresAt: time.Now().Add(identityPatchCacheTTL).UnixNano(),
+	})
 	s.antigravityUAVersionSF.Forget("antigravity_user_agent_version")
 	antigravityUserAgentVersion := antigravity.NormalizeUserAgentVersion(settings.AntigravityUserAgentVersion)
 	if antigravityUserAgentVersion == "" {

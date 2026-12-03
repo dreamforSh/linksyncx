@@ -216,13 +216,13 @@ func TestBuildAgentRequestIdentityLabelsNeedKnownEnum(t *testing.T) {
 		"claude-sonnet-5-5": {Model: "MODEL_PLACEHOLDER_M535"},
 	}})
 	now := time.UnixMilli(1796271868745)
-	known := antigravity.BuildAgentRequestIdentity("k", 2, "claude-sonnet-5-5", now)
+	known := antigravity.BuildAgentRequestIdentity("k", 2, "claude-sonnet-5-5", antigravity.ClientProfileApp, now)
 	if known.Labels["model_enum"] != "MODEL_PLACEHOLDER_M535" || known.Labels["used_claude"] != "true" ||
 		known.Labels["last_step_index"] != "2" || known.Labels["last_execution_id"] == "" ||
 		known.Labels["request_id"] != known.Labels["trajectory_id"]+"-1" {
 		t.Fatalf("unexpected labels: %+v", known.Labels)
 	}
-	if unknown := antigravity.BuildAgentRequestIdentity("k", 1, "never-seen-model", now); unknown.Labels != nil {
+	if unknown := antigravity.BuildAgentRequestIdentity("k", 1, "never-seen-model", "", now); unknown.Labels != nil {
 		t.Fatalf("labels must be omitted without a known model enum, got %+v", unknown.Labels)
 	}
 }

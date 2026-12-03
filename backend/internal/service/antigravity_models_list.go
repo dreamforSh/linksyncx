@@ -863,11 +863,18 @@ func (s *AntigravityGatewayService) FetchGroupGeminiModels(
 	requireMixed bool,
 	maxSwitches int,
 ) ([]gemini.Model, bool) {
-	claudeModels, _, ok := s.fetchGroupModels(ctx, groupID, requireMixed, maxSwitches, true)
+	claudeModels, account, ok := s.fetchGroupModels(ctx, groupID, requireMixed, maxSwitches, true)
 	if !ok {
 		return nil, false
 	}
-	return antigravityClaudeModelsToGemini(claudeModels), true
+	models := antigravityClaudeModelsToGemini(claudeModels)
+	// App 形态的上下文上限（512k）随模型列表告知下游；CLI 形态沿用模型自身上限，不额外标注。
+	if limit := account.AntigravityContextTokenLimit(); limit > 0 {
+		for i := range models {
+			models[i].InputTokenLimit = limit
+		}
+	}
+	return models, true
 }
 
 func parseAntigravityAPIKeyModels(body []byte) ([]antigravity.ClaudeModel, error) {

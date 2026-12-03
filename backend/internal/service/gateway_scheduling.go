@@ -555,14 +555,17 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			if ok {
 				// 检查账户是否需要清理粘性会话绑定
 				clearSticky := shouldClearStickySession(account, requestedModel)
+				clearReason := "clear_unschedulable"
 				// 粘性逃逸（对齐 Codex sticky_escape）：绑定的 Antigravity 账号持续不健康时提前迁走会话。
 				if !clearSticky {
 					if reason := antigravityStickyEscapeReason(account); reason != "" {
 						logAntigravityStickyEscape(account, reason, shortSessionHash(sessionHash))
 						clearSticky = true
+						clearReason = "clear_escape_" + reason
 					}
 				}
 				if clearSticky {
+					recordAntigravitySticky(account, platform, clearReason)
 					slog.Debug("sticky.layer1_5_no_routing_clear",
 						"account_id", accountID,
 						"reason", "should_clear_sticky_session",
@@ -605,12 +608,14 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						// 会话数量限制检查
 						if !registerSession(account) {
 							result.ReleaseFunc() // 释放槽位，继续到 Layer 2
+							recordAntigravitySticky(account, platform, "miss_session_limit")
 							slog.Debug("sticky.layer1_5_no_routing_miss",
 								"account_id", accountID,
 								"reason", "session_limit",
 								"session", shortSessionHash(sessionHash),
 							)
 						} else {
+							recordAntigravitySticky(account, platform, "hit")
 							slog.Debug("sticky.layer1_5_no_routing_hit",
 								"account_id", accountID,
 								"session", shortSessionHash(sessionHash),
@@ -633,7 +638,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						// 会话数量限制检查（等待计划也需要占用会话配额）
 						if !registerSession(account) {
 							// 会话限制已满，继续到 Layer 2
+							recordAntigravitySticky(account, platform, "miss_session_limit")
 						} else {
+							recordAntigravitySticky(account, platform, "hit_wait")
 							slog.Debug("sticky.layer1_5_no_routing_hit",
 								"account_id", accountID,
 								"session", shortSessionHash(sessionHash),
@@ -648,6 +655,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						}
 					}
 				} else if !clearSticky {
+					recordAntigravitySticky(account, platform, "miss_gate_check")
 					slog.Debug("sticky.layer1_5_no_routing_miss",
 						"account_id", accountID,
 						"reason", "gate_check_failed",
@@ -655,6 +663,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					)
 				}
 			} else {
+				recordAntigravitySticky(nil, platform, "miss_not_in_group")
 				slog.Debug("sticky.layer1_5_no_routing_miss",
 					"account_id", accountID,
 					"reason", "account_not_in_map",
@@ -663,6 +672,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 		}
 	} else if len(routingAccountIDs) == 0 && sessionHash != "" {
+		if stickyAccountID == 0 {
+			recordAntigravitySticky(nil, platform, "no_binding")
+		} else {
+			recordAntigravitySticky(nil, platform, "excluded")
+		}
 		slog.Debug("sticky.layer1_5_no_routing_skip",
 			"sticky_account_id", stickyAccountID,
 			"is_excluded", func() bool { return stickyAccountID > 0 && isExcluded(stickyAccountID) }(),

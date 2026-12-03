@@ -109,7 +109,7 @@ func TestAntigravityGateway_TLSFingerprintSessionMaskingAndHeaderOverrides(t *te
 	require.Equal(t, 1, upstream.doWithTLSCalls)
 	require.NotNil(t, upstream.lastProfile)
 	require.Equal(t, "macOS Antigravity Electron", upstream.lastProfile.Name)
-	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " (aidev_client; os_type=darwin; arch=arm64; cl=1033035865)"))
+	require.True(t, strings.HasSuffix(upstream.lastHeader.Get("User-Agent"), " (aidev_client; os_type=darwin; arch=arm64; cl=1035033525; auth_method=consumer)"))
 	require.Empty(t, upstream.lastHeader.Get("Client-Metadata"))
 
 	// 2. Forward (Claude OAuth)：验证剥离下游 Claude Code 指纹并按 session_id_masking 收敛同一账号会话
@@ -641,7 +641,7 @@ func BenchmarkPrepareGeminiRequestPayload_SinglePass(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := marshalWrappedV1InternalRequest("proj-bench", "gemini-3.1-pro-high", reqMap); err != nil {
+		if _, err := marshalWrappedV1InternalRequest("proj-bench", "gemini-3.1-pro-high", antigravity.ClientProfileApp, reqMap); err != nil {
 			b.Fatal(err)
 		}
 	}

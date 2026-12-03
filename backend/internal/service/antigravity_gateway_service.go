@@ -738,6 +738,7 @@ func (s *AntigravityGatewayService) getClaudeTransformOptionsForAccount(
 	opts.SanitizeSessionID = true
 	opts.ClientSessionHint = extractDownstreamSessionHint(c)
 	if account != nil {
+		opts.ClientProfile = account.AntigravityClientProfile()
 		opts.AccountSessionSeed = antigravityAccountSessionSeed(account)
 		opts.MaskSessionID = account.IsSessionIDMaskingEnabled()
 	}
@@ -1090,18 +1091,23 @@ func prepareGeminiRequestPayload(body []byte, account *Account, clientSessionHin
 	return request, nil
 }
 
-func marshalWrappedV1InternalRequest(projectID, model string, request any) ([]byte, error) {
+func marshalWrappedV1InternalRequest(projectID, model, clientProfile string, request any) ([]byte, error) {
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		return nil, errAntigravityProjectIDRequired
 	}
-	identity := antigravityAgentIdentityForPayload(request, model)
+	identity := antigravityAgentIdentityForPayload(request, model, clientProfile)
+	// CLI（agy 1.5.23）与 App（Hub 2.37.0）都发送 labels，只有 trajectory_source 不同（实抓）。
 	if m, ok := request.(map[string]any); ok && identity.Labels != nil {
 		if _, exists := m["labels"]; !exists {
 			m["labels"] = identity.Labels
 		}
 	}
-	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub 实抓一致。
+	if m, ok := request.(map[string]any); ok && m != nil {
+		// map 经 json.Marshal 会按字母序输出，改为按实抓顺序流式编码 request 内层字段。
+		return marshalWrappedV1InternalRequestMap(projectID, identity.RequestID, model, m)
+	}
+	// 结构体字段顺序即 JSON 输出顺序，与 2.37.0 Hub、agy 1.5.23 实抓一致。
 	wrapped := struct {
 		Project     string `json:"project"`
 		RequestID   string `json:"requestId"`
@@ -1126,7 +1132,7 @@ func (s *AntigravityGatewayService) wrapV1InternalRequest(projectID, model strin
 	if err := json.Unmarshal(originalBody, &request); err != nil {
 		return nil, fmt.Errorf("解析请求体失败: %w", err)
 	}
-	return marshalWrappedV1InternalRequest(projectID, model, request)
+	return marshalWrappedV1InternalRequest(projectID, model, antigravity.ClientProfileCLI, request)
 }
 
 // unwrapV1InternalResponse 解包 v1internal 响应
@@ -1141,14 +1147,14 @@ func (s *AntigravityGatewayService) unwrapV1InternalResponse(body []byte) ([]byt
 
 // antigravityAgentIdentityForPayload 为原生 Gemini 请求构造官方同形的 requestId 与 labels：
 // 对话键取 sessionId + 首条用户消息，步号取用户消息条数（见 antigravity.BuildAgentRequestIdentity）。
-func antigravityAgentIdentityForPayload(request any, model string) antigravity.AgentRequestIdentity {
+func antigravityAgentIdentityForPayload(request any, model, clientProfile string) antigravity.AgentRequestIdentity {
 	key, turns := "", 1
 	if m, ok := request.(map[string]any); ok {
 		sessionID, _ := m["sessionId"].(string)
 		key = sessionID + "\x00" + extractFirstGeminiUserText(m)
 		turns = countGeminiUserContents(m)
 	}
-	return antigravity.BuildAgentRequestIdentity(key, turns, model, time.Now())
+	return antigravity.BuildAgentRequestIdentity(key, turns, model, clientProfile, time.Now())
 }
 
 func countGeminiUserContents(request map[string]any) int {
