@@ -33,7 +33,9 @@ func (r *redeemCodeRepository) Create(ctx context.Context, code *service.RedeemC
 		SetNillableExpiresAt(code.ExpiresAt).
 		SetNillableUsedBy(code.UsedBy).
 		SetNillableUsedAt(code.UsedAt).
-		SetNillableGroupID(code.GroupID).
+		SetNillableGroupID(code.GroupID).SetNillableBonusScopeType(bonusScopeTypePtr(code.BonusScope)).
+		SetNillableBonusScopeID(bonusScopeIDPtr(code.BonusScope)).
+		SetNillableBonusPlatform(bonusScopePlatformPtr(code.BonusScope)).
 		Save(ctx)
 	if err == nil {
 		code.ID = created.ID
@@ -60,7 +62,9 @@ func (r *redeemCodeRepository) CreateBatch(ctx context.Context, codes []service.
 			SetNillableExpiresAt(c.ExpiresAt).
 			SetNillableUsedBy(c.UsedBy).
 			SetNillableUsedAt(c.UsedAt).
-			SetNillableGroupID(c.GroupID)
+			SetNillableGroupID(c.GroupID).SetNillableBonusScopeType(bonusScopeTypePtr(c.BonusScope)).
+			SetNillableBonusScopeID(bonusScopeIDPtr(c.BonusScope)).
+			SetNillableBonusPlatform(bonusScopePlatformPtr(c.BonusScope))
 		builders = append(builders, b)
 	}
 
@@ -425,6 +429,7 @@ func redeemCodeEntityToService(m *dbent.RedeemCode) *service.RedeemCode {
 		ExpiresAt:    m.ExpiresAt,
 		GroupID:      m.GroupID,
 		ValidityDays: m.ValidityDays,
+		BonusScope:   bonusScopeFromColumns(m.BonusScopeType, m.BonusScopeID, m.BonusPlatform),
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)

@@ -21,6 +21,9 @@ type RedeemCode struct {
 	GroupID      *int64
 	ValidityDays int
 
+	// BonusScope bonus_balance 类型兑换码的赠送范围；ValidityDays 为赠送余额有效天数（<=0 不过期）。
+	BonusScope *BonusScope
+
 	User  *User
 	Group *Group
 }

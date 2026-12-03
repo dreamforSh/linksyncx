@@ -74,6 +74,7 @@ func UserFromServiceAdmin(u *service.User) *AdminUser {
 		LastUsedAt:           u.LastUsedAt,
 		GroupRates:           u.GroupRates,
 		RestrictPublicGroups: u.RestrictPublicGroups,
+		BonusBalance:         u.BonusBalanceTotal,
 	}
 }
 
@@ -681,6 +682,11 @@ func redeemCodeFromServiceBase(rc *service.RedeemCode) RedeemCode {
 	if rc.IsExpired() {
 		out.Status = service.StatusExpired
 	}
+	if rc.BonusScope != nil {
+		out.BonusScopeType = rc.BonusScope.Type
+		out.BonusScopeID = rc.BonusScope.ID
+		out.BonusPlatform = rc.BonusScope.Platform
+	}
 
 	// For admin_balance/admin_concurrency/group_transfer types, include notes so users can see
 	// why they were charged or credited by admin or their group manager
@@ -744,6 +750,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		CacheReadCost:                  l.CacheReadCost,
 		TotalCost:                      l.TotalCost,
 		ActualCost:                     l.ActualCost,
+		BonusCost:                      l.BonusCost,
 		RateMultiplier:                 l.RateMultiplier,
 		LongContextBillingApplied:      l.LongContextBillingApplied,
 		BillingType:                    l.BillingType,
@@ -989,7 +996,7 @@ func PromoCodeFromService(pc *service.PromoCode) *PromoCode {
 	if pc == nil {
 		return nil
 	}
-	return &PromoCode{
+	out := &PromoCode{
 		ID:          pc.ID,
 		Code:        pc.Code,
 		BonusAmount: pc.BonusAmount,
@@ -1001,6 +1008,13 @@ func PromoCodeFromService(pc *service.PromoCode) *PromoCode {
 		CreatedAt:   pc.CreatedAt,
 		UpdatedAt:   pc.UpdatedAt,
 	}
+	out.BonusValidityDays = pc.BonusValidityDays
+	if pc.BonusScope != nil {
+		out.BonusScopeType = pc.BonusScope.Type
+		out.BonusScopeID = pc.BonusScope.ID
+		out.BonusPlatform = pc.BonusScope.Platform
+	}
+	return out
 }
 
 func PromoCodeUsageFromService(u *service.PromoCodeUsage) *PromoCodeUsage {

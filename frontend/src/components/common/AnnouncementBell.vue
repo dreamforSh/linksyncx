@@ -426,12 +426,20 @@ watch(
 
 <style scoped>
 /* Modal Animations */
-.modal-fade-enter-active {
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+.modal-fade-enter-active,
+.modal-fade-enter-active > div {
+  /* 只过渡透明度与位移，避免 all 把颜色、阴影等一并纳入过渡 */
+  transition:
+    opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.modal-fade-leave-active {
-  transition: all 0.2s cubic-bezier(0.4, 0, 1, 1);
+.modal-fade-leave-active,
+.modal-fade-leave-active > div {
+  /* 只过渡透明度与位移，避免 all 把颜色、阴影等一并纳入过渡 */
+  transition:
+    opacity 0.2s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 1, 1);
 }
 
 .modal-fade-enter-from,

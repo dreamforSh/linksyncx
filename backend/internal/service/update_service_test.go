@@ -70,6 +70,7 @@ func TestUpdateServicePerformUpdateNoUpdateReturnsSentinel(t *testing.T) {
 		"0.1.132.1",
 		"release",
 	)
+	svc.deployEnv = binaryDeployEnv()
 
 	err := svc.PerformUpdate(context.Background())
 
@@ -79,12 +80,15 @@ func TestUpdateServicePerformUpdateNoUpdateReturnsSentinel(t *testing.T) {
 }
 
 func newRollbackTestService(current string, releases []*GitHubRelease) *UpdateService {
-	return NewUpdateService(
+	svc := NewUpdateService(
 		&updateServiceCacheStub{},
 		&updateServiceGitHubClientStub{recentReleases: releases},
 		current,
 		"release",
 	)
+	// Pin the deploy mode so these tests behave the same when run inside a container.
+	svc.deployEnv = binaryDeployEnv()
+	return svc
 }
 
 func TestUpdateServiceListRollbackVersionsFiltersAndCaps(t *testing.T) {

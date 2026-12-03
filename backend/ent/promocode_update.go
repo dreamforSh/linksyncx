@@ -64,6 +64,94 @@ func (_u *PromoCodeUpdate) AddBonusAmount(v float64) *PromoCodeUpdate {
 	return _u
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_u *PromoCodeUpdate) SetBonusScopeType(v string) *PromoCodeUpdate {
+	_u.mutation.SetBonusScopeType(v)
+	return _u
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_u *PromoCodeUpdate) SetNillableBonusScopeType(v *string) *PromoCodeUpdate {
+	if v != nil {
+		_u.SetBonusScopeType(*v)
+	}
+	return _u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (_u *PromoCodeUpdate) ClearBonusScopeType() *PromoCodeUpdate {
+	_u.mutation.ClearBonusScopeType()
+	return _u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_u *PromoCodeUpdate) SetBonusScopeID(v int64) *PromoCodeUpdate {
+	_u.mutation.ResetBonusScopeID()
+	_u.mutation.SetBonusScopeID(v)
+	return _u
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_u *PromoCodeUpdate) SetNillableBonusScopeID(v *int64) *PromoCodeUpdate {
+	if v != nil {
+		_u.SetBonusScopeID(*v)
+	}
+	return _u
+}
+
+// AddBonusScopeID adds value to the "bonus_scope_id" field.
+func (_u *PromoCodeUpdate) AddBonusScopeID(v int64) *PromoCodeUpdate {
+	_u.mutation.AddBonusScopeID(v)
+	return _u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (_u *PromoCodeUpdate) ClearBonusScopeID() *PromoCodeUpdate {
+	_u.mutation.ClearBonusScopeID()
+	return _u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_u *PromoCodeUpdate) SetBonusPlatform(v string) *PromoCodeUpdate {
+	_u.mutation.SetBonusPlatform(v)
+	return _u
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_u *PromoCodeUpdate) SetNillableBonusPlatform(v *string) *PromoCodeUpdate {
+	if v != nil {
+		_u.SetBonusPlatform(*v)
+	}
+	return _u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (_u *PromoCodeUpdate) ClearBonusPlatform() *PromoCodeUpdate {
+	_u.mutation.ClearBonusPlatform()
+	return _u
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (_u *PromoCodeUpdate) SetBonusValidityDays(v int) *PromoCodeUpdate {
+	_u.mutation.ResetBonusValidityDays()
+	_u.mutation.SetBonusValidityDays(v)
+	return _u
+}
+
+// SetNillableBonusValidityDays sets the "bonus_validity_days" field if the given value is not nil.
+func (_u *PromoCodeUpdate) SetNillableBonusValidityDays(v *int) *PromoCodeUpdate {
+	if v != nil {
+		_u.SetBonusValidityDays(*v)
+	}
+	return _u
+}
+
+// AddBonusValidityDays adds value to the "bonus_validity_days" field.
+func (_u *PromoCodeUpdate) AddBonusValidityDays(v int) *PromoCodeUpdate {
+	_u.mutation.AddBonusValidityDays(v)
+	return _u
+}
+
 // SetMaxUses sets the "max_uses" field.
 func (_u *PromoCodeUpdate) SetMaxUses(v int) *PromoCodeUpdate {
 	_u.mutation.ResetMaxUses()
@@ -250,6 +338,16 @@ func (_u *PromoCodeUpdate) check() error {
 			return &ValidationError{Name: "code", err: fmt.Errorf(`ent: validator failed for field "PromoCode.code": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.BonusScopeType(); ok {
+		if err := promocode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BonusPlatform(); ok {
+		if err := promocode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_platform": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := promocode.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "PromoCode.status": %w`, err)}
@@ -278,6 +376,33 @@ func (_u *PromoCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedBonusAmount(); ok {
 		_spec.AddField(promocode.FieldBonusAmount, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.BonusScopeType(); ok {
+		_spec.SetField(promocode.FieldBonusScopeType, field.TypeString, value)
+	}
+	if _u.mutation.BonusScopeTypeCleared() {
+		_spec.ClearField(promocode.FieldBonusScopeType, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusScopeID(); ok {
+		_spec.SetField(promocode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBonusScopeID(); ok {
+		_spec.AddField(promocode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if _u.mutation.BonusScopeIDCleared() {
+		_spec.ClearField(promocode.FieldBonusScopeID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.BonusPlatform(); ok {
+		_spec.SetField(promocode.FieldBonusPlatform, field.TypeString, value)
+	}
+	if _u.mutation.BonusPlatformCleared() {
+		_spec.ClearField(promocode.FieldBonusPlatform, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusValidityDays(); ok {
+		_spec.SetField(promocode.FieldBonusValidityDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBonusValidityDays(); ok {
+		_spec.AddField(promocode.FieldBonusValidityDays, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.MaxUses(); ok {
 		_spec.SetField(promocode.FieldMaxUses, field.TypeInt, value)
@@ -406,6 +531,94 @@ func (_u *PromoCodeUpdateOne) SetNillableBonusAmount(v *float64) *PromoCodeUpdat
 // AddBonusAmount adds value to the "bonus_amount" field.
 func (_u *PromoCodeUpdateOne) AddBonusAmount(v float64) *PromoCodeUpdateOne {
 	_u.mutation.AddBonusAmount(v)
+	return _u
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_u *PromoCodeUpdateOne) SetBonusScopeType(v string) *PromoCodeUpdateOne {
+	_u.mutation.SetBonusScopeType(v)
+	return _u
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_u *PromoCodeUpdateOne) SetNillableBonusScopeType(v *string) *PromoCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusScopeType(*v)
+	}
+	return _u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (_u *PromoCodeUpdateOne) ClearBonusScopeType() *PromoCodeUpdateOne {
+	_u.mutation.ClearBonusScopeType()
+	return _u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_u *PromoCodeUpdateOne) SetBonusScopeID(v int64) *PromoCodeUpdateOne {
+	_u.mutation.ResetBonusScopeID()
+	_u.mutation.SetBonusScopeID(v)
+	return _u
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_u *PromoCodeUpdateOne) SetNillableBonusScopeID(v *int64) *PromoCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusScopeID(*v)
+	}
+	return _u
+}
+
+// AddBonusScopeID adds value to the "bonus_scope_id" field.
+func (_u *PromoCodeUpdateOne) AddBonusScopeID(v int64) *PromoCodeUpdateOne {
+	_u.mutation.AddBonusScopeID(v)
+	return _u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (_u *PromoCodeUpdateOne) ClearBonusScopeID() *PromoCodeUpdateOne {
+	_u.mutation.ClearBonusScopeID()
+	return _u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_u *PromoCodeUpdateOne) SetBonusPlatform(v string) *PromoCodeUpdateOne {
+	_u.mutation.SetBonusPlatform(v)
+	return _u
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_u *PromoCodeUpdateOne) SetNillableBonusPlatform(v *string) *PromoCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusPlatform(*v)
+	}
+	return _u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (_u *PromoCodeUpdateOne) ClearBonusPlatform() *PromoCodeUpdateOne {
+	_u.mutation.ClearBonusPlatform()
+	return _u
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (_u *PromoCodeUpdateOne) SetBonusValidityDays(v int) *PromoCodeUpdateOne {
+	_u.mutation.ResetBonusValidityDays()
+	_u.mutation.SetBonusValidityDays(v)
+	return _u
+}
+
+// SetNillableBonusValidityDays sets the "bonus_validity_days" field if the given value is not nil.
+func (_u *PromoCodeUpdateOne) SetNillableBonusValidityDays(v *int) *PromoCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusValidityDays(*v)
+	}
+	return _u
+}
+
+// AddBonusValidityDays adds value to the "bonus_validity_days" field.
+func (_u *PromoCodeUpdateOne) AddBonusValidityDays(v int) *PromoCodeUpdateOne {
+	_u.mutation.AddBonusValidityDays(v)
 	return _u
 }
 
@@ -608,6 +821,16 @@ func (_u *PromoCodeUpdateOne) check() error {
 			return &ValidationError{Name: "code", err: fmt.Errorf(`ent: validator failed for field "PromoCode.code": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.BonusScopeType(); ok {
+		if err := promocode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BonusPlatform(); ok {
+		if err := promocode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_platform": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := promocode.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "PromoCode.status": %w`, err)}
@@ -653,6 +876,33 @@ func (_u *PromoCodeUpdateOne) sqlSave(ctx context.Context) (_node *PromoCode, er
 	}
 	if value, ok := _u.mutation.AddedBonusAmount(); ok {
 		_spec.AddField(promocode.FieldBonusAmount, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.BonusScopeType(); ok {
+		_spec.SetField(promocode.FieldBonusScopeType, field.TypeString, value)
+	}
+	if _u.mutation.BonusScopeTypeCleared() {
+		_spec.ClearField(promocode.FieldBonusScopeType, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusScopeID(); ok {
+		_spec.SetField(promocode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBonusScopeID(); ok {
+		_spec.AddField(promocode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if _u.mutation.BonusScopeIDCleared() {
+		_spec.ClearField(promocode.FieldBonusScopeID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.BonusPlatform(); ok {
+		_spec.SetField(promocode.FieldBonusPlatform, field.TypeString, value)
+	}
+	if _u.mutation.BonusPlatformCleared() {
+		_spec.ClearField(promocode.FieldBonusPlatform, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusValidityDays(); ok {
+		_spec.SetField(promocode.FieldBonusValidityDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBonusValidityDays(); ok {
+		_spec.AddField(promocode.FieldBonusValidityDays, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.MaxUses(); ok {
 		_spec.SetField(promocode.FieldMaxUses, field.TypeInt, value)

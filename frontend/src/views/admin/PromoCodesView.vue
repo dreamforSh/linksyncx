@@ -74,10 +74,22 @@
             </div>
           </template>
 
-          <template #cell-bonus_amount="{ value }">
-            <span class="text-sm font-medium text-gray-900 dark:text-white">
+          <template #cell-bonus_amount="{ value, row }">
+            <div class="text-sm font-medium text-gray-900 dark:text-white">
               ${{ value.toFixed(2) }}
-            </span>
+            </div>
+            <div class="text-xs text-gray-500 dark:text-gray-400" data-test="promo-issue-as">
+              <template v-if="row.bonus_scope_type">
+                <span class="text-amber-600 dark:text-amber-400">{{ t('bonusBalance.issueAsBonus') }}</span>
+                · {{ scopeLabel(row) }} ·
+                {{
+                  row.bonus_validity_days
+                    ? t('bonusBalance.validityDaysShort', { days: row.bonus_validity_days })
+                    : t('bonusBalance.neverExpires')
+                }}
+              </template>
+              <template v-else>{{ t('bonusBalance.issueAsGeneral') }}</template>
+            </div>
           </template>
 
           <template #cell-usage="{ row }">
@@ -187,6 +199,26 @@
             class="input"
           />
         </div>
+        <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-test="create-issue-as">
+          <label class="input-label">{{ t('bonusBalance.issueAs') }}</label>
+          <BonusScopePicker v-model="createForm.bonus_scope" allow-general :show-labels="false" />
+          <template v-if="createForm.bonus_scope.scope_type">
+            <p class="input-hint">{{ t('bonusBalance.admin.promoBonusHint') }}</p>
+            <div>
+              <label class="input-label">{{ t('bonusBalance.bonusValidityDays') }}</label>
+              <input
+                v-model.number="createForm.bonus_validity_days"
+                type="number"
+                min="0"
+                max="3650"
+                step="1"
+                class="input"
+                data-test="create-bonus-validity-days"
+              />
+              <p class="input-hint">{{ t('bonusBalance.bonusValidityDaysHint') }}</p>
+            </div>
+          </template>
+        </div>
         <div>
           <label class="input-label">
             {{ t('admin.promo.maxUses') }}
@@ -261,6 +293,26 @@
             required
             class="input"
           />
+        </div>
+        <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-test="edit-issue-as">
+          <label class="input-label">{{ t('bonusBalance.issueAs') }}</label>
+          <BonusScopePicker v-model="editForm.bonus_scope" allow-general :show-labels="false" />
+          <template v-if="editForm.bonus_scope.scope_type">
+            <p class="input-hint">{{ t('bonusBalance.admin.promoBonusHint') }}</p>
+            <div>
+              <label class="input-label">{{ t('bonusBalance.bonusValidityDays') }}</label>
+              <input
+                v-model.number="editForm.bonus_validity_days"
+                type="number"
+                min="0"
+                max="3650"
+                step="1"
+                class="input"
+                data-test="edit-bonus-validity-days"
+              />
+              <p class="input-hint">{{ t('bonusBalance.bonusValidityDaysHint') }}</p>
+            </div>
+          </template>
         </div>
         <div>
           <label class="input-label">
@@ -393,7 +445,8 @@ import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import { formatDateTime, formatDateTimeLocalInput } from '@/utils/format'
-import type { PromoCode, PromoCodeUsage } from '@/types'
+import type { PromoCode, PromoCodeUsage, CreatePromoCodeRequest } from '@/types'
+import type { BonusScopeType } from '@/types/bonusBalance'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -403,8 +456,11 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
+import BonusScopePicker, { type BonusScopeValue } from '@/components/admin/bonus/BonusScopePicker.vue'
+import { useAdminBonusScopeNames } from '@/composables/useAdminBonusScopeNames'
 
 const { t } = useI18n()
+const { ensureNamesFor, scopeLabel } = useAdminBonusScopeNames()
 const appStore = useAppStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 
@@ -453,7 +509,9 @@ const createForm = reactive({
   bonus_amount: 1,
   max_uses: 0,
   expires_at_str: '',
-  notes: ''
+  notes: '',
+  bonus_scope: { scope_type: '' } as BonusScopeValue,
+  bonus_validity_days: 0
 })
 
 const editForm = reactive({
@@ -462,8 +520,39 @@ const editForm = reactive({
   max_uses: 0,
   status: 'active' as 'active' | 'disabled',
   expires_at_str: '',
-  notes: ''
+  notes: '',
+  bonus_scope: { scope_type: '' } as BonusScopeValue,
+  bonus_validity_days: 0
 })
+
+type BonusPayload = Pick<
+  CreatePromoCodeRequest,
+  'bonus_scope_type' | 'bonus_scope_id' | 'bonus_platform' | 'bonus_validity_days'
+>
+
+// 「发放为」校验：选了赠送余额时金额必须 > 0、必须选范围对象、有效天数 0–3650
+const validateIssueAs = (amount: number, scope: BonusScopeValue, days: number): string => {
+  if (!scope.scope_type) return ''
+  if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return t('bonusBalance.admin.invalidAmount')
+  if (scope.scope_type === 'platform' ? !scope.platform : !scope.scope_id) {
+    return t('bonusBalance.admin.invalidTarget')
+  }
+  const n = Number(days)
+  if (!Number.isInteger(n) || n < 0 || n > 3650) return t('bonusBalance.admin.invalidValidityDays')
+  return ''
+}
+
+// 通用余额：创建时省略字段；更新时传空串改回通用余额
+const buildBonusPayload = (scope: BonusScopeValue, days: number, forUpdate: boolean): BonusPayload => {
+  if (!scope.scope_type) return forUpdate ? { bonus_scope_type: '' } : {}
+  const payload: BonusPayload = {
+    bonus_scope_type: scope.scope_type as BonusScopeType,
+    bonus_validity_days: Number(days) || 0
+  }
+  if (scope.scope_type === 'platform') payload.bonus_platform = scope.platform
+  else payload.bonus_scope_id = scope.scope_id
+  return payload
+}
 
 // Options
 const filterStatusOptions = computed(() => [
@@ -534,6 +623,7 @@ const loadCodes = async () => {
     if (currentController.signal.aborted || abortController !== currentController) return
 
     codes.value = response.items
+    void ensureNamesFor(response.items)
     pagination.total = response.total
   } catch (error: any) {
     if (
@@ -593,6 +683,11 @@ const copyToClipboard = async (text: string) => {
 
 // Create
 const handleCreate = async () => {
+  const issueError = validateIssueAs(createForm.bonus_amount, createForm.bonus_scope, createForm.bonus_validity_days)
+  if (issueError) {
+    appStore.showError(issueError)
+    return
+  }
   creating.value = true
   try {
     await adminAPI.promo.create({
@@ -600,7 +695,8 @@ const handleCreate = async () => {
       bonus_amount: createForm.bonus_amount,
       max_uses: createForm.max_uses,
       expires_at: createForm.expires_at_str ? Math.floor(new Date(createForm.expires_at_str).getTime() / 1000) : undefined,
-      notes: createForm.notes || undefined
+      notes: createForm.notes || undefined,
+      ...buildBonusPayload(createForm.bonus_scope, createForm.bonus_validity_days, false)
     })
     appStore.showSuccess(t('admin.promo.codeCreated'))
     showCreateDialog.value = false
@@ -619,6 +715,8 @@ const resetCreateForm = () => {
   createForm.max_uses = 0
   createForm.expires_at_str = ''
   createForm.notes = ''
+  createForm.bonus_scope = { scope_type: '' }
+  createForm.bonus_validity_days = 0
 }
 
 // Edit
@@ -632,6 +730,12 @@ const handleEdit = (code: PromoCode) => {
     ? formatDateTimeLocalInput(Math.floor(new Date(code.expires_at).getTime() / 1000))
     : ''
   editForm.notes = code.notes || ''
+  editForm.bonus_scope = {
+    scope_type: code.bonus_scope_type || '',
+    scope_id: code.bonus_scope_id,
+    platform: code.bonus_platform
+  }
+  editForm.bonus_validity_days = code.bonus_validity_days ?? 0
   showEditDialog.value = true
 }
 
@@ -642,6 +746,11 @@ const closeEditDialog = () => {
 
 const handleUpdate = async () => {
   if (!editingCode.value) return
+  const issueError = validateIssueAs(editForm.bonus_amount, editForm.bonus_scope, editForm.bonus_validity_days)
+  if (issueError) {
+    appStore.showError(issueError)
+    return
+  }
 
   updating.value = true
   try {
@@ -651,7 +760,8 @@ const handleUpdate = async () => {
       max_uses: editForm.max_uses,
       status: editForm.status,
       expires_at: editForm.expires_at_str ? Math.floor(new Date(editForm.expires_at_str).getTime() / 1000) : 0,
-      notes: editForm.notes
+      notes: editForm.notes,
+      ...buildBonusPayload(editForm.bonus_scope, editForm.bonus_validity_days, true)
     })
     appStore.showSuccess(t('admin.promo.codeUpdated'))
     closeEditDialog()

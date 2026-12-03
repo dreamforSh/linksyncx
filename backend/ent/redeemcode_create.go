@@ -170,6 +170,48 @@ func (_c *RedeemCodeCreate) SetNillableValidityDays(v *int) *RedeemCodeCreate {
 	return _c
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_c *RedeemCodeCreate) SetBonusScopeType(v string) *RedeemCodeCreate {
+	_c.mutation.SetBonusScopeType(v)
+	return _c
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_c *RedeemCodeCreate) SetNillableBonusScopeType(v *string) *RedeemCodeCreate {
+	if v != nil {
+		_c.SetBonusScopeType(*v)
+	}
+	return _c
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_c *RedeemCodeCreate) SetBonusScopeID(v int64) *RedeemCodeCreate {
+	_c.mutation.SetBonusScopeID(v)
+	return _c
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_c *RedeemCodeCreate) SetNillableBonusScopeID(v *int64) *RedeemCodeCreate {
+	if v != nil {
+		_c.SetBonusScopeID(*v)
+	}
+	return _c
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_c *RedeemCodeCreate) SetBonusPlatform(v string) *RedeemCodeCreate {
+	_c.mutation.SetBonusPlatform(v)
+	return _c
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_c *RedeemCodeCreate) SetNillableBonusPlatform(v *string) *RedeemCodeCreate {
+	if v != nil {
+		_c.SetBonusPlatform(*v)
+	}
+	return _c
+}
+
 // SetUserID sets the "user" edge to the User entity by ID.
 func (_c *RedeemCodeCreate) SetUserID(id int64) *RedeemCodeCreate {
 	_c.mutation.SetUserID(id)
@@ -286,6 +328,16 @@ func (_c *RedeemCodeCreate) check() error {
 	if _, ok := _c.mutation.ValidityDays(); !ok {
 		return &ValidationError{Name: "validity_days", err: errors.New(`ent: missing required field "RedeemCode.validity_days"`)}
 	}
+	if v, ok := _c.mutation.BonusScopeType(); ok {
+		if err := redeemcode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.BonusPlatform(); ok {
+		if err := redeemcode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_platform": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -348,6 +400,18 @@ func (_c *RedeemCodeCreate) createSpec() (*RedeemCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ValidityDays(); ok {
 		_spec.SetField(redeemcode.FieldValidityDays, field.TypeInt, value)
 		_node.ValidityDays = value
+	}
+	if value, ok := _c.mutation.BonusScopeType(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeType, field.TypeString, value)
+		_node.BonusScopeType = &value
+	}
+	if value, ok := _c.mutation.BonusScopeID(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeID, field.TypeInt64, value)
+		_node.BonusScopeID = &value
+	}
+	if value, ok := _c.mutation.BonusPlatform(); ok {
+		_spec.SetField(redeemcode.FieldBonusPlatform, field.TypeString, value)
+		_node.BonusPlatform = &value
 	}
 	if nodes := _c.mutation.UserIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -597,6 +661,66 @@ func (u *RedeemCodeUpsert) AddValidityDays(v int) *RedeemCodeUpsert {
 	return u
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *RedeemCodeUpsert) SetBonusScopeType(v string) *RedeemCodeUpsert {
+	u.Set(redeemcode.FieldBonusScopeType, v)
+	return u
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *RedeemCodeUpsert) UpdateBonusScopeType() *RedeemCodeUpsert {
+	u.SetExcluded(redeemcode.FieldBonusScopeType)
+	return u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *RedeemCodeUpsert) ClearBonusScopeType() *RedeemCodeUpsert {
+	u.SetNull(redeemcode.FieldBonusScopeType)
+	return u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *RedeemCodeUpsert) SetBonusScopeID(v int64) *RedeemCodeUpsert {
+	u.Set(redeemcode.FieldBonusScopeID, v)
+	return u
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *RedeemCodeUpsert) UpdateBonusScopeID() *RedeemCodeUpsert {
+	u.SetExcluded(redeemcode.FieldBonusScopeID)
+	return u
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *RedeemCodeUpsert) AddBonusScopeID(v int64) *RedeemCodeUpsert {
+	u.Add(redeemcode.FieldBonusScopeID, v)
+	return u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *RedeemCodeUpsert) ClearBonusScopeID() *RedeemCodeUpsert {
+	u.SetNull(redeemcode.FieldBonusScopeID)
+	return u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *RedeemCodeUpsert) SetBonusPlatform(v string) *RedeemCodeUpsert {
+	u.Set(redeemcode.FieldBonusPlatform, v)
+	return u
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *RedeemCodeUpsert) UpdateBonusPlatform() *RedeemCodeUpsert {
+	u.SetExcluded(redeemcode.FieldBonusPlatform)
+	return u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *RedeemCodeUpsert) ClearBonusPlatform() *RedeemCodeUpsert {
+	u.SetNull(redeemcode.FieldBonusPlatform)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create.
 // Using this option is equivalent to using:
 //
@@ -828,6 +952,76 @@ func (u *RedeemCodeUpsertOne) AddValidityDays(v int) *RedeemCodeUpsertOne {
 func (u *RedeemCodeUpsertOne) UpdateValidityDays() *RedeemCodeUpsertOne {
 	return u.Update(func(s *RedeemCodeUpsert) {
 		s.UpdateValidityDays()
+	})
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *RedeemCodeUpsertOne) SetBonusScopeType(v string) *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusScopeType(v)
+	})
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *RedeemCodeUpsertOne) UpdateBonusScopeType() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusScopeType()
+	})
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *RedeemCodeUpsertOne) ClearBonusScopeType() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusScopeType()
+	})
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertOne) SetBonusScopeID(v int64) *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusScopeID(v)
+	})
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertOne) AddBonusScopeID(v int64) *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.AddBonusScopeID(v)
+	})
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *RedeemCodeUpsertOne) UpdateBonusScopeID() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusScopeID()
+	})
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertOne) ClearBonusScopeID() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusScopeID()
+	})
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *RedeemCodeUpsertOne) SetBonusPlatform(v string) *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusPlatform(v)
+	})
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *RedeemCodeUpsertOne) UpdateBonusPlatform() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusPlatform()
+	})
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *RedeemCodeUpsertOne) ClearBonusPlatform() *RedeemCodeUpsertOne {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusPlatform()
 	})
 }
 
@@ -1228,6 +1422,76 @@ func (u *RedeemCodeUpsertBulk) AddValidityDays(v int) *RedeemCodeUpsertBulk {
 func (u *RedeemCodeUpsertBulk) UpdateValidityDays() *RedeemCodeUpsertBulk {
 	return u.Update(func(s *RedeemCodeUpsert) {
 		s.UpdateValidityDays()
+	})
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *RedeemCodeUpsertBulk) SetBonusScopeType(v string) *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusScopeType(v)
+	})
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *RedeemCodeUpsertBulk) UpdateBonusScopeType() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusScopeType()
+	})
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *RedeemCodeUpsertBulk) ClearBonusScopeType() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusScopeType()
+	})
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertBulk) SetBonusScopeID(v int64) *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusScopeID(v)
+	})
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertBulk) AddBonusScopeID(v int64) *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.AddBonusScopeID(v)
+	})
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *RedeemCodeUpsertBulk) UpdateBonusScopeID() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusScopeID()
+	})
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *RedeemCodeUpsertBulk) ClearBonusScopeID() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusScopeID()
+	})
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *RedeemCodeUpsertBulk) SetBonusPlatform(v string) *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.SetBonusPlatform(v)
+	})
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *RedeemCodeUpsertBulk) UpdateBonusPlatform() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.UpdateBonusPlatform()
+	})
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *RedeemCodeUpsertBulk) ClearBonusPlatform() *RedeemCodeUpsertBulk {
+	return u.Update(func(s *RedeemCodeUpsert) {
+		s.ClearBonusPlatform()
 	})
 }
 

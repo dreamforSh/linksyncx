@@ -36,6 +36,12 @@ const (
 	FieldGroupID = "group_id"
 	// FieldValidityDays holds the string denoting the validity_days field in the database.
 	FieldValidityDays = "validity_days"
+	// FieldBonusScopeType holds the string denoting the bonus_scope_type field in the database.
+	FieldBonusScopeType = "bonus_scope_type"
+	// FieldBonusScopeID holds the string denoting the bonus_scope_id field in the database.
+	FieldBonusScopeID = "bonus_scope_id"
+	// FieldBonusPlatform holds the string denoting the bonus_platform field in the database.
+	FieldBonusPlatform = "bonus_platform"
 	// EdgeUser holds the string denoting the user edge name in mutations.
 	EdgeUser = "user"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
@@ -72,6 +78,9 @@ var Columns = []string{
 	FieldExpiresAt,
 	FieldGroupID,
 	FieldValidityDays,
+	FieldBonusScopeType,
+	FieldBonusScopeID,
+	FieldBonusPlatform,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -101,6 +110,10 @@ var (
 	DefaultCreatedAt func() time.Time
 	// DefaultValidityDays holds the default value on creation for the "validity_days" field.
 	DefaultValidityDays int
+	// BonusScopeTypeValidator is a validator for the "bonus_scope_type" field. It is called by the builders before save.
+	BonusScopeTypeValidator func(string) error
+	// BonusPlatformValidator is a validator for the "bonus_platform" field. It is called by the builders before save.
+	BonusPlatformValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the RedeemCode queries.
@@ -164,6 +177,21 @@ func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 // ByValidityDays orders the results by the validity_days field.
 func ByValidityDays(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldValidityDays, opts...).ToFunc()
+}
+
+// ByBonusScopeType orders the results by the bonus_scope_type field.
+func ByBonusScopeType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusScopeType, opts...).ToFunc()
+}
+
+// ByBonusScopeID orders the results by the bonus_scope_id field.
+func ByBonusScopeID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusScopeID, opts...).ToFunc()
+}
+
+// ByBonusPlatform orders the results by the bonus_platform field.
+func ByBonusPlatform(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBonusPlatform, opts...).ToFunc()
 }
 
 // ByUserField orders the results by user field.

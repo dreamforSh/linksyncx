@@ -36197,28 +36197,34 @@ func (m *PendingAuthSessionMutation) ResetEdge(name string) error {
 // PromoCodeMutation represents an operation that mutates the PromoCode nodes in the graph.
 type PromoCodeMutation struct {
 	config
-	op                   Op
-	typ                  string
-	id                   *int64
-	code                 *string
-	bonus_amount         *float64
-	addbonus_amount      *float64
-	max_uses             *int
-	addmax_uses          *int
-	used_count           *int
-	addused_count        *int
-	status               *string
-	expires_at           *time.Time
-	notes                *string
-	created_at           *time.Time
-	updated_at           *time.Time
-	clearedFields        map[string]struct{}
-	usage_records        map[int64]struct{}
-	removedusage_records map[int64]struct{}
-	clearedusage_records bool
-	done                 bool
-	oldValue             func(context.Context) (*PromoCode, error)
-	predicates           []predicate.PromoCode
+	op                     Op
+	typ                    string
+	id                     *int64
+	code                   *string
+	bonus_amount           *float64
+	addbonus_amount        *float64
+	bonus_scope_type       *string
+	bonus_scope_id         *int64
+	addbonus_scope_id      *int64
+	bonus_platform         *string
+	bonus_validity_days    *int
+	addbonus_validity_days *int
+	max_uses               *int
+	addmax_uses            *int
+	used_count             *int
+	addused_count          *int
+	status                 *string
+	expires_at             *time.Time
+	notes                  *string
+	created_at             *time.Time
+	updated_at             *time.Time
+	clearedFields          map[string]struct{}
+	usage_records          map[int64]struct{}
+	removedusage_records   map[int64]struct{}
+	clearedusage_records   bool
+	done                   bool
+	oldValue               func(context.Context) (*PromoCode, error)
+	predicates             []predicate.PromoCode
 }
 
 var _ ent.Mutation = (*PromoCodeMutation)(nil)
@@ -36409,6 +36415,230 @@ func (m *PromoCodeMutation) AddedBonusAmount() (r float64, exists bool) {
 func (m *PromoCodeMutation) ResetBonusAmount() {
 	m.bonus_amount = nil
 	m.addbonus_amount = nil
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (m *PromoCodeMutation) SetBonusScopeType(s string) {
+	m.bonus_scope_type = &s
+}
+
+// BonusScopeType returns the value of the "bonus_scope_type" field in the mutation.
+func (m *PromoCodeMutation) BonusScopeType() (r string, exists bool) {
+	v := m.bonus_scope_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusScopeType returns the old "bonus_scope_type" field's value of the PromoCode entity.
+// If the PromoCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromoCodeMutation) OldBonusScopeType(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusScopeType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusScopeType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusScopeType: %w", err)
+	}
+	return oldValue.BonusScopeType, nil
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (m *PromoCodeMutation) ClearBonusScopeType() {
+	m.bonus_scope_type = nil
+	m.clearedFields[promocode.FieldBonusScopeType] = struct{}{}
+}
+
+// BonusScopeTypeCleared returns if the "bonus_scope_type" field was cleared in this mutation.
+func (m *PromoCodeMutation) BonusScopeTypeCleared() bool {
+	_, ok := m.clearedFields[promocode.FieldBonusScopeType]
+	return ok
+}
+
+// ResetBonusScopeType resets all changes to the "bonus_scope_type" field.
+func (m *PromoCodeMutation) ResetBonusScopeType() {
+	m.bonus_scope_type = nil
+	delete(m.clearedFields, promocode.FieldBonusScopeType)
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (m *PromoCodeMutation) SetBonusScopeID(i int64) {
+	m.bonus_scope_id = &i
+	m.addbonus_scope_id = nil
+}
+
+// BonusScopeID returns the value of the "bonus_scope_id" field in the mutation.
+func (m *PromoCodeMutation) BonusScopeID() (r int64, exists bool) {
+	v := m.bonus_scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusScopeID returns the old "bonus_scope_id" field's value of the PromoCode entity.
+// If the PromoCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromoCodeMutation) OldBonusScopeID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusScopeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusScopeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusScopeID: %w", err)
+	}
+	return oldValue.BonusScopeID, nil
+}
+
+// AddBonusScopeID adds i to the "bonus_scope_id" field.
+func (m *PromoCodeMutation) AddBonusScopeID(i int64) {
+	if m.addbonus_scope_id != nil {
+		*m.addbonus_scope_id += i
+	} else {
+		m.addbonus_scope_id = &i
+	}
+}
+
+// AddedBonusScopeID returns the value that was added to the "bonus_scope_id" field in this mutation.
+func (m *PromoCodeMutation) AddedBonusScopeID() (r int64, exists bool) {
+	v := m.addbonus_scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (m *PromoCodeMutation) ClearBonusScopeID() {
+	m.bonus_scope_id = nil
+	m.addbonus_scope_id = nil
+	m.clearedFields[promocode.FieldBonusScopeID] = struct{}{}
+}
+
+// BonusScopeIDCleared returns if the "bonus_scope_id" field was cleared in this mutation.
+func (m *PromoCodeMutation) BonusScopeIDCleared() bool {
+	_, ok := m.clearedFields[promocode.FieldBonusScopeID]
+	return ok
+}
+
+// ResetBonusScopeID resets all changes to the "bonus_scope_id" field.
+func (m *PromoCodeMutation) ResetBonusScopeID() {
+	m.bonus_scope_id = nil
+	m.addbonus_scope_id = nil
+	delete(m.clearedFields, promocode.FieldBonusScopeID)
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (m *PromoCodeMutation) SetBonusPlatform(s string) {
+	m.bonus_platform = &s
+}
+
+// BonusPlatform returns the value of the "bonus_platform" field in the mutation.
+func (m *PromoCodeMutation) BonusPlatform() (r string, exists bool) {
+	v := m.bonus_platform
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusPlatform returns the old "bonus_platform" field's value of the PromoCode entity.
+// If the PromoCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromoCodeMutation) OldBonusPlatform(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusPlatform is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusPlatform requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusPlatform: %w", err)
+	}
+	return oldValue.BonusPlatform, nil
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (m *PromoCodeMutation) ClearBonusPlatform() {
+	m.bonus_platform = nil
+	m.clearedFields[promocode.FieldBonusPlatform] = struct{}{}
+}
+
+// BonusPlatformCleared returns if the "bonus_platform" field was cleared in this mutation.
+func (m *PromoCodeMutation) BonusPlatformCleared() bool {
+	_, ok := m.clearedFields[promocode.FieldBonusPlatform]
+	return ok
+}
+
+// ResetBonusPlatform resets all changes to the "bonus_platform" field.
+func (m *PromoCodeMutation) ResetBonusPlatform() {
+	m.bonus_platform = nil
+	delete(m.clearedFields, promocode.FieldBonusPlatform)
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (m *PromoCodeMutation) SetBonusValidityDays(i int) {
+	m.bonus_validity_days = &i
+	m.addbonus_validity_days = nil
+}
+
+// BonusValidityDays returns the value of the "bonus_validity_days" field in the mutation.
+func (m *PromoCodeMutation) BonusValidityDays() (r int, exists bool) {
+	v := m.bonus_validity_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusValidityDays returns the old "bonus_validity_days" field's value of the PromoCode entity.
+// If the PromoCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromoCodeMutation) OldBonusValidityDays(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusValidityDays is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusValidityDays requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusValidityDays: %w", err)
+	}
+	return oldValue.BonusValidityDays, nil
+}
+
+// AddBonusValidityDays adds i to the "bonus_validity_days" field.
+func (m *PromoCodeMutation) AddBonusValidityDays(i int) {
+	if m.addbonus_validity_days != nil {
+		*m.addbonus_validity_days += i
+	} else {
+		m.addbonus_validity_days = &i
+	}
+}
+
+// AddedBonusValidityDays returns the value that was added to the "bonus_validity_days" field in this mutation.
+func (m *PromoCodeMutation) AddedBonusValidityDays() (r int, exists bool) {
+	v := m.addbonus_validity_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBonusValidityDays resets all changes to the "bonus_validity_days" field.
+func (m *PromoCodeMutation) ResetBonusValidityDays() {
+	m.bonus_validity_days = nil
+	m.addbonus_validity_days = nil
 }
 
 // SetMaxUses sets the "max_uses" field.
@@ -36817,12 +37047,24 @@ func (m *PromoCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PromoCodeMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 13)
 	if m.code != nil {
 		fields = append(fields, promocode.FieldCode)
 	}
 	if m.bonus_amount != nil {
 		fields = append(fields, promocode.FieldBonusAmount)
+	}
+	if m.bonus_scope_type != nil {
+		fields = append(fields, promocode.FieldBonusScopeType)
+	}
+	if m.bonus_scope_id != nil {
+		fields = append(fields, promocode.FieldBonusScopeID)
+	}
+	if m.bonus_platform != nil {
+		fields = append(fields, promocode.FieldBonusPlatform)
+	}
+	if m.bonus_validity_days != nil {
+		fields = append(fields, promocode.FieldBonusValidityDays)
 	}
 	if m.max_uses != nil {
 		fields = append(fields, promocode.FieldMaxUses)
@@ -36857,6 +37099,14 @@ func (m *PromoCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.Code()
 	case promocode.FieldBonusAmount:
 		return m.BonusAmount()
+	case promocode.FieldBonusScopeType:
+		return m.BonusScopeType()
+	case promocode.FieldBonusScopeID:
+		return m.BonusScopeID()
+	case promocode.FieldBonusPlatform:
+		return m.BonusPlatform()
+	case promocode.FieldBonusValidityDays:
+		return m.BonusValidityDays()
 	case promocode.FieldMaxUses:
 		return m.MaxUses()
 	case promocode.FieldUsedCount:
@@ -36884,6 +37134,14 @@ func (m *PromoCodeMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldCode(ctx)
 	case promocode.FieldBonusAmount:
 		return m.OldBonusAmount(ctx)
+	case promocode.FieldBonusScopeType:
+		return m.OldBonusScopeType(ctx)
+	case promocode.FieldBonusScopeID:
+		return m.OldBonusScopeID(ctx)
+	case promocode.FieldBonusPlatform:
+		return m.OldBonusPlatform(ctx)
+	case promocode.FieldBonusValidityDays:
+		return m.OldBonusValidityDays(ctx)
 	case promocode.FieldMaxUses:
 		return m.OldMaxUses(ctx)
 	case promocode.FieldUsedCount:
@@ -36920,6 +37178,34 @@ func (m *PromoCodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetBonusAmount(v)
+		return nil
+	case promocode.FieldBonusScopeType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusScopeType(v)
+		return nil
+	case promocode.FieldBonusScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusScopeID(v)
+		return nil
+	case promocode.FieldBonusPlatform:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusPlatform(v)
+		return nil
+	case promocode.FieldBonusValidityDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusValidityDays(v)
 		return nil
 	case promocode.FieldMaxUses:
 		v, ok := value.(int)
@@ -36981,6 +37267,12 @@ func (m *PromoCodeMutation) AddedFields() []string {
 	if m.addbonus_amount != nil {
 		fields = append(fields, promocode.FieldBonusAmount)
 	}
+	if m.addbonus_scope_id != nil {
+		fields = append(fields, promocode.FieldBonusScopeID)
+	}
+	if m.addbonus_validity_days != nil {
+		fields = append(fields, promocode.FieldBonusValidityDays)
+	}
 	if m.addmax_uses != nil {
 		fields = append(fields, promocode.FieldMaxUses)
 	}
@@ -36997,6 +37289,10 @@ func (m *PromoCodeMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case promocode.FieldBonusAmount:
 		return m.AddedBonusAmount()
+	case promocode.FieldBonusScopeID:
+		return m.AddedBonusScopeID()
+	case promocode.FieldBonusValidityDays:
+		return m.AddedBonusValidityDays()
 	case promocode.FieldMaxUses:
 		return m.AddedMaxUses()
 	case promocode.FieldUsedCount:
@@ -37016,6 +37312,20 @@ func (m *PromoCodeMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddBonusAmount(v)
+		return nil
+	case promocode.FieldBonusScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBonusScopeID(v)
+		return nil
+	case promocode.FieldBonusValidityDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBonusValidityDays(v)
 		return nil
 	case promocode.FieldMaxUses:
 		v, ok := value.(int)
@@ -37039,6 +37349,15 @@ func (m *PromoCodeMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *PromoCodeMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(promocode.FieldBonusScopeType) {
+		fields = append(fields, promocode.FieldBonusScopeType)
+	}
+	if m.FieldCleared(promocode.FieldBonusScopeID) {
+		fields = append(fields, promocode.FieldBonusScopeID)
+	}
+	if m.FieldCleared(promocode.FieldBonusPlatform) {
+		fields = append(fields, promocode.FieldBonusPlatform)
+	}
 	if m.FieldCleared(promocode.FieldExpiresAt) {
 		fields = append(fields, promocode.FieldExpiresAt)
 	}
@@ -37059,6 +37378,15 @@ func (m *PromoCodeMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *PromoCodeMutation) ClearField(name string) error {
 	switch name {
+	case promocode.FieldBonusScopeType:
+		m.ClearBonusScopeType()
+		return nil
+	case promocode.FieldBonusScopeID:
+		m.ClearBonusScopeID()
+		return nil
+	case promocode.FieldBonusPlatform:
+		m.ClearBonusPlatform()
+		return nil
 	case promocode.FieldExpiresAt:
 		m.ClearExpiresAt()
 		return nil
@@ -37078,6 +37406,18 @@ func (m *PromoCodeMutation) ResetField(name string) error {
 		return nil
 	case promocode.FieldBonusAmount:
 		m.ResetBonusAmount()
+		return nil
+	case promocode.FieldBonusScopeType:
+		m.ResetBonusScopeType()
+		return nil
+	case promocode.FieldBonusScopeID:
+		m.ResetBonusScopeID()
+		return nil
+	case promocode.FieldBonusPlatform:
+		m.ResetBonusPlatform()
+		return nil
+	case promocode.FieldBonusValidityDays:
+		m.ResetBonusValidityDays()
 		return nil
 	case promocode.FieldMaxUses:
 		m.ResetMaxUses()
@@ -39286,28 +39626,32 @@ func (m *ProxyMutation) ResetEdge(name string) error {
 // RedeemCodeMutation represents an operation that mutates the RedeemCode nodes in the graph.
 type RedeemCodeMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *int64
-	code             *string
-	_type            *string
-	value            *float64
-	addvalue         *float64
-	status           *string
-	used_at          *time.Time
-	notes            *string
-	created_at       *time.Time
-	expires_at       *time.Time
-	validity_days    *int
-	addvalidity_days *int
-	clearedFields    map[string]struct{}
-	user             *int64
-	cleareduser      bool
-	group            *int64
-	clearedgroup     bool
-	done             bool
-	oldValue         func(context.Context) (*RedeemCode, error)
-	predicates       []predicate.RedeemCode
+	op                Op
+	typ               string
+	id                *int64
+	code              *string
+	_type             *string
+	value             *float64
+	addvalue          *float64
+	status            *string
+	used_at           *time.Time
+	notes             *string
+	created_at        *time.Time
+	expires_at        *time.Time
+	validity_days     *int
+	addvalidity_days  *int
+	bonus_scope_type  *string
+	bonus_scope_id    *int64
+	addbonus_scope_id *int64
+	bonus_platform    *string
+	clearedFields     map[string]struct{}
+	user              *int64
+	cleareduser       bool
+	group             *int64
+	clearedgroup      bool
+	done              bool
+	oldValue          func(context.Context) (*RedeemCode, error)
+	predicates        []predicate.RedeemCode
 }
 
 var _ ent.Mutation = (*RedeemCodeMutation)(nil)
@@ -39909,6 +40253,174 @@ func (m *RedeemCodeMutation) ResetValidityDays() {
 	m.addvalidity_days = nil
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (m *RedeemCodeMutation) SetBonusScopeType(s string) {
+	m.bonus_scope_type = &s
+}
+
+// BonusScopeType returns the value of the "bonus_scope_type" field in the mutation.
+func (m *RedeemCodeMutation) BonusScopeType() (r string, exists bool) {
+	v := m.bonus_scope_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusScopeType returns the old "bonus_scope_type" field's value of the RedeemCode entity.
+// If the RedeemCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RedeemCodeMutation) OldBonusScopeType(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusScopeType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusScopeType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusScopeType: %w", err)
+	}
+	return oldValue.BonusScopeType, nil
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (m *RedeemCodeMutation) ClearBonusScopeType() {
+	m.bonus_scope_type = nil
+	m.clearedFields[redeemcode.FieldBonusScopeType] = struct{}{}
+}
+
+// BonusScopeTypeCleared returns if the "bonus_scope_type" field was cleared in this mutation.
+func (m *RedeemCodeMutation) BonusScopeTypeCleared() bool {
+	_, ok := m.clearedFields[redeemcode.FieldBonusScopeType]
+	return ok
+}
+
+// ResetBonusScopeType resets all changes to the "bonus_scope_type" field.
+func (m *RedeemCodeMutation) ResetBonusScopeType() {
+	m.bonus_scope_type = nil
+	delete(m.clearedFields, redeemcode.FieldBonusScopeType)
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (m *RedeemCodeMutation) SetBonusScopeID(i int64) {
+	m.bonus_scope_id = &i
+	m.addbonus_scope_id = nil
+}
+
+// BonusScopeID returns the value of the "bonus_scope_id" field in the mutation.
+func (m *RedeemCodeMutation) BonusScopeID() (r int64, exists bool) {
+	v := m.bonus_scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusScopeID returns the old "bonus_scope_id" field's value of the RedeemCode entity.
+// If the RedeemCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RedeemCodeMutation) OldBonusScopeID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusScopeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusScopeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusScopeID: %w", err)
+	}
+	return oldValue.BonusScopeID, nil
+}
+
+// AddBonusScopeID adds i to the "bonus_scope_id" field.
+func (m *RedeemCodeMutation) AddBonusScopeID(i int64) {
+	if m.addbonus_scope_id != nil {
+		*m.addbonus_scope_id += i
+	} else {
+		m.addbonus_scope_id = &i
+	}
+}
+
+// AddedBonusScopeID returns the value that was added to the "bonus_scope_id" field in this mutation.
+func (m *RedeemCodeMutation) AddedBonusScopeID() (r int64, exists bool) {
+	v := m.addbonus_scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (m *RedeemCodeMutation) ClearBonusScopeID() {
+	m.bonus_scope_id = nil
+	m.addbonus_scope_id = nil
+	m.clearedFields[redeemcode.FieldBonusScopeID] = struct{}{}
+}
+
+// BonusScopeIDCleared returns if the "bonus_scope_id" field was cleared in this mutation.
+func (m *RedeemCodeMutation) BonusScopeIDCleared() bool {
+	_, ok := m.clearedFields[redeemcode.FieldBonusScopeID]
+	return ok
+}
+
+// ResetBonusScopeID resets all changes to the "bonus_scope_id" field.
+func (m *RedeemCodeMutation) ResetBonusScopeID() {
+	m.bonus_scope_id = nil
+	m.addbonus_scope_id = nil
+	delete(m.clearedFields, redeemcode.FieldBonusScopeID)
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (m *RedeemCodeMutation) SetBonusPlatform(s string) {
+	m.bonus_platform = &s
+}
+
+// BonusPlatform returns the value of the "bonus_platform" field in the mutation.
+func (m *RedeemCodeMutation) BonusPlatform() (r string, exists bool) {
+	v := m.bonus_platform
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBonusPlatform returns the old "bonus_platform" field's value of the RedeemCode entity.
+// If the RedeemCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RedeemCodeMutation) OldBonusPlatform(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBonusPlatform is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBonusPlatform requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBonusPlatform: %w", err)
+	}
+	return oldValue.BonusPlatform, nil
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (m *RedeemCodeMutation) ClearBonusPlatform() {
+	m.bonus_platform = nil
+	m.clearedFields[redeemcode.FieldBonusPlatform] = struct{}{}
+}
+
+// BonusPlatformCleared returns if the "bonus_platform" field was cleared in this mutation.
+func (m *RedeemCodeMutation) BonusPlatformCleared() bool {
+	_, ok := m.clearedFields[redeemcode.FieldBonusPlatform]
+	return ok
+}
+
+// ResetBonusPlatform resets all changes to the "bonus_platform" field.
+func (m *RedeemCodeMutation) ResetBonusPlatform() {
+	m.bonus_platform = nil
+	delete(m.clearedFields, redeemcode.FieldBonusPlatform)
+}
+
 // SetUserID sets the "user" edge to the User entity by id.
 func (m *RedeemCodeMutation) SetUserID(id int64) {
 	m.user = &id
@@ -40010,7 +40522,7 @@ func (m *RedeemCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RedeemCodeMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 14)
 	if m.code != nil {
 		fields = append(fields, redeemcode.FieldCode)
 	}
@@ -40044,6 +40556,15 @@ func (m *RedeemCodeMutation) Fields() []string {
 	if m.validity_days != nil {
 		fields = append(fields, redeemcode.FieldValidityDays)
 	}
+	if m.bonus_scope_type != nil {
+		fields = append(fields, redeemcode.FieldBonusScopeType)
+	}
+	if m.bonus_scope_id != nil {
+		fields = append(fields, redeemcode.FieldBonusScopeID)
+	}
+	if m.bonus_platform != nil {
+		fields = append(fields, redeemcode.FieldBonusPlatform)
+	}
 	return fields
 }
 
@@ -40074,6 +40595,12 @@ func (m *RedeemCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.GroupID()
 	case redeemcode.FieldValidityDays:
 		return m.ValidityDays()
+	case redeemcode.FieldBonusScopeType:
+		return m.BonusScopeType()
+	case redeemcode.FieldBonusScopeID:
+		return m.BonusScopeID()
+	case redeemcode.FieldBonusPlatform:
+		return m.BonusPlatform()
 	}
 	return nil, false
 }
@@ -40105,6 +40632,12 @@ func (m *RedeemCodeMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldGroupID(ctx)
 	case redeemcode.FieldValidityDays:
 		return m.OldValidityDays(ctx)
+	case redeemcode.FieldBonusScopeType:
+		return m.OldBonusScopeType(ctx)
+	case redeemcode.FieldBonusScopeID:
+		return m.OldBonusScopeID(ctx)
+	case redeemcode.FieldBonusPlatform:
+		return m.OldBonusPlatform(ctx)
 	}
 	return nil, fmt.Errorf("unknown RedeemCode field %s", name)
 }
@@ -40191,6 +40724,27 @@ func (m *RedeemCodeMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetValidityDays(v)
 		return nil
+	case redeemcode.FieldBonusScopeType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusScopeType(v)
+		return nil
+	case redeemcode.FieldBonusScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusScopeID(v)
+		return nil
+	case redeemcode.FieldBonusPlatform:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBonusPlatform(v)
+		return nil
 	}
 	return fmt.Errorf("unknown RedeemCode field %s", name)
 }
@@ -40205,6 +40759,9 @@ func (m *RedeemCodeMutation) AddedFields() []string {
 	if m.addvalidity_days != nil {
 		fields = append(fields, redeemcode.FieldValidityDays)
 	}
+	if m.addbonus_scope_id != nil {
+		fields = append(fields, redeemcode.FieldBonusScopeID)
+	}
 	return fields
 }
 
@@ -40217,6 +40774,8 @@ func (m *RedeemCodeMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedValue()
 	case redeemcode.FieldValidityDays:
 		return m.AddedValidityDays()
+	case redeemcode.FieldBonusScopeID:
+		return m.AddedBonusScopeID()
 	}
 	return nil, false
 }
@@ -40240,6 +40799,13 @@ func (m *RedeemCodeMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddValidityDays(v)
 		return nil
+	case redeemcode.FieldBonusScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBonusScopeID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown RedeemCode numeric field %s", name)
 }
@@ -40262,6 +40828,15 @@ func (m *RedeemCodeMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(redeemcode.FieldGroupID) {
 		fields = append(fields, redeemcode.FieldGroupID)
+	}
+	if m.FieldCleared(redeemcode.FieldBonusScopeType) {
+		fields = append(fields, redeemcode.FieldBonusScopeType)
+	}
+	if m.FieldCleared(redeemcode.FieldBonusScopeID) {
+		fields = append(fields, redeemcode.FieldBonusScopeID)
+	}
+	if m.FieldCleared(redeemcode.FieldBonusPlatform) {
+		fields = append(fields, redeemcode.FieldBonusPlatform)
 	}
 	return fields
 }
@@ -40291,6 +40866,15 @@ func (m *RedeemCodeMutation) ClearField(name string) error {
 		return nil
 	case redeemcode.FieldGroupID:
 		m.ClearGroupID()
+		return nil
+	case redeemcode.FieldBonusScopeType:
+		m.ClearBonusScopeType()
+		return nil
+	case redeemcode.FieldBonusScopeID:
+		m.ClearBonusScopeID()
+		return nil
+	case redeemcode.FieldBonusPlatform:
+		m.ClearBonusPlatform()
 		return nil
 	}
 	return fmt.Errorf("unknown RedeemCode nullable field %s", name)
@@ -40332,6 +40916,15 @@ func (m *RedeemCodeMutation) ResetField(name string) error {
 		return nil
 	case redeemcode.FieldValidityDays:
 		m.ResetValidityDays()
+		return nil
+	case redeemcode.FieldBonusScopeType:
+		m.ResetBonusScopeType()
+		return nil
+	case redeemcode.FieldBonusScopeID:
+		m.ResetBonusScopeID()
+		return nil
+	case redeemcode.FieldBonusPlatform:
+		m.ResetBonusPlatform()
 		return nil
 	}
 	return fmt.Errorf("unknown RedeemCode field %s", name)

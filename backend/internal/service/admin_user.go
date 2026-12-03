@@ -38,6 +38,15 @@ func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, fi
 				users[i].LastUsedAt = lastUsedByUserID[users[i].ID]
 			}
 		}
+		if s.bonusBalanceService != nil {
+			sums := s.bonusBalanceService.SumActiveByUsers(ctx, userIDs)
+			for i := range users {
+				if v, ok := sums[users[i].ID]; ok && v > 0 {
+					total := v
+					users[i].BonusBalanceTotal = &total
+				}
+			}
+		}
 	}
 	// 批量加载用户专属分组倍率
 	if s.userGroupRateRepo != nil && len(users) > 0 {
@@ -1287,6 +1296,24 @@ func (s *adminServiceImpl) GenerateRedeemCodes(ctx context.Context, input *Gener
 		}
 	}
 
+	var bonusScope *BonusScope
+	if input.Type == RedeemTypeBonusBalance {
+		if !validBonusAmount(input.Value) {
+			return nil, ErrBonusBalanceInvalidAmount
+		}
+		if input.BonusScope == nil || s.bonusBalanceService == nil {
+			return nil, ErrBonusBalanceInvalidScope
+		}
+		if input.ValidityDays < 0 || input.ValidityDays > 3650 {
+			return nil, ErrBonusBalanceInvalidExpiry
+		}
+		scope, err := s.bonusBalanceService.ValidateScope(ctx, *input.BonusScope)
+		if err != nil {
+			return nil, err
+		}
+		bonusScope = &scope
+	}
+
 	codes := make([]RedeemCode, 0, input.Count)
 	for i := 0; i < input.Count; i++ {
 		codeValue, err := GenerateRedeemCode()
@@ -1307,6 +1334,11 @@ func (s *adminServiceImpl) GenerateRedeemCodes(ctx context.Context, input *Gener
 			if code.ValidityDays <= 0 {
 				code.ValidityDays = 30 // 默认30天
 			}
+		}
+		// 赠送余额类型：ValidityDays 为赠送余额有效天数（0 不过期）
+		if input.Type == RedeemTypeBonusBalance {
+			code.BonusScope = bonusScope
+			code.ValidityDays = input.ValidityDays
 		}
 		if err := s.redeemCodeRepo.Create(ctx, &code); err != nil {
 			return nil, err

@@ -43,6 +43,62 @@ func (_c *PromoCodeCreate) SetNillableBonusAmount(v *float64) *PromoCodeCreate {
 	return _c
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_c *PromoCodeCreate) SetBonusScopeType(v string) *PromoCodeCreate {
+	_c.mutation.SetBonusScopeType(v)
+	return _c
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_c *PromoCodeCreate) SetNillableBonusScopeType(v *string) *PromoCodeCreate {
+	if v != nil {
+		_c.SetBonusScopeType(*v)
+	}
+	return _c
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_c *PromoCodeCreate) SetBonusScopeID(v int64) *PromoCodeCreate {
+	_c.mutation.SetBonusScopeID(v)
+	return _c
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_c *PromoCodeCreate) SetNillableBonusScopeID(v *int64) *PromoCodeCreate {
+	if v != nil {
+		_c.SetBonusScopeID(*v)
+	}
+	return _c
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_c *PromoCodeCreate) SetBonusPlatform(v string) *PromoCodeCreate {
+	_c.mutation.SetBonusPlatform(v)
+	return _c
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_c *PromoCodeCreate) SetNillableBonusPlatform(v *string) *PromoCodeCreate {
+	if v != nil {
+		_c.SetBonusPlatform(*v)
+	}
+	return _c
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (_c *PromoCodeCreate) SetBonusValidityDays(v int) *PromoCodeCreate {
+	_c.mutation.SetBonusValidityDays(v)
+	return _c
+}
+
+// SetNillableBonusValidityDays sets the "bonus_validity_days" field if the given value is not nil.
+func (_c *PromoCodeCreate) SetNillableBonusValidityDays(v *int) *PromoCodeCreate {
+	if v != nil {
+		_c.SetBonusValidityDays(*v)
+	}
+	return _c
+}
+
 // SetMaxUses sets the "max_uses" field.
 func (_c *PromoCodeCreate) SetMaxUses(v int) *PromoCodeCreate {
 	_c.mutation.SetMaxUses(v)
@@ -195,6 +251,10 @@ func (_c *PromoCodeCreate) defaults() {
 		v := promocode.DefaultBonusAmount
 		_c.mutation.SetBonusAmount(v)
 	}
+	if _, ok := _c.mutation.BonusValidityDays(); !ok {
+		v := promocode.DefaultBonusValidityDays
+		_c.mutation.SetBonusValidityDays(v)
+	}
 	if _, ok := _c.mutation.MaxUses(); !ok {
 		v := promocode.DefaultMaxUses
 		_c.mutation.SetMaxUses(v)
@@ -229,6 +289,19 @@ func (_c *PromoCodeCreate) check() error {
 	}
 	if _, ok := _c.mutation.BonusAmount(); !ok {
 		return &ValidationError{Name: "bonus_amount", err: errors.New(`ent: missing required field "PromoCode.bonus_amount"`)}
+	}
+	if v, ok := _c.mutation.BonusScopeType(); ok {
+		if err := promocode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.BonusPlatform(); ok {
+		if err := promocode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "PromoCode.bonus_platform": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.BonusValidityDays(); !ok {
+		return &ValidationError{Name: "bonus_validity_days", err: errors.New(`ent: missing required field "PromoCode.bonus_validity_days"`)}
 	}
 	if _, ok := _c.mutation.MaxUses(); !ok {
 		return &ValidationError{Name: "max_uses", err: errors.New(`ent: missing required field "PromoCode.max_uses"`)}
@@ -284,6 +357,22 @@ func (_c *PromoCodeCreate) createSpec() (*PromoCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.BonusAmount(); ok {
 		_spec.SetField(promocode.FieldBonusAmount, field.TypeFloat64, value)
 		_node.BonusAmount = value
+	}
+	if value, ok := _c.mutation.BonusScopeType(); ok {
+		_spec.SetField(promocode.FieldBonusScopeType, field.TypeString, value)
+		_node.BonusScopeType = &value
+	}
+	if value, ok := _c.mutation.BonusScopeID(); ok {
+		_spec.SetField(promocode.FieldBonusScopeID, field.TypeInt64, value)
+		_node.BonusScopeID = &value
+	}
+	if value, ok := _c.mutation.BonusPlatform(); ok {
+		_spec.SetField(promocode.FieldBonusPlatform, field.TypeString, value)
+		_node.BonusPlatform = &value
+	}
+	if value, ok := _c.mutation.BonusValidityDays(); ok {
+		_spec.SetField(promocode.FieldBonusValidityDays, field.TypeInt, value)
+		_node.BonusValidityDays = value
 	}
 	if value, ok := _c.mutation.MaxUses(); ok {
 		_spec.SetField(promocode.FieldMaxUses, field.TypeInt, value)
@@ -408,6 +497,84 @@ func (u *PromoCodeUpsert) UpdateBonusAmount() *PromoCodeUpsert {
 // AddBonusAmount adds v to the "bonus_amount" field.
 func (u *PromoCodeUpsert) AddBonusAmount(v float64) *PromoCodeUpsert {
 	u.Add(promocode.FieldBonusAmount, v)
+	return u
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *PromoCodeUpsert) SetBonusScopeType(v string) *PromoCodeUpsert {
+	u.Set(promocode.FieldBonusScopeType, v)
+	return u
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *PromoCodeUpsert) UpdateBonusScopeType() *PromoCodeUpsert {
+	u.SetExcluded(promocode.FieldBonusScopeType)
+	return u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *PromoCodeUpsert) ClearBonusScopeType() *PromoCodeUpsert {
+	u.SetNull(promocode.FieldBonusScopeType)
+	return u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *PromoCodeUpsert) SetBonusScopeID(v int64) *PromoCodeUpsert {
+	u.Set(promocode.FieldBonusScopeID, v)
+	return u
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *PromoCodeUpsert) UpdateBonusScopeID() *PromoCodeUpsert {
+	u.SetExcluded(promocode.FieldBonusScopeID)
+	return u
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *PromoCodeUpsert) AddBonusScopeID(v int64) *PromoCodeUpsert {
+	u.Add(promocode.FieldBonusScopeID, v)
+	return u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *PromoCodeUpsert) ClearBonusScopeID() *PromoCodeUpsert {
+	u.SetNull(promocode.FieldBonusScopeID)
+	return u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *PromoCodeUpsert) SetBonusPlatform(v string) *PromoCodeUpsert {
+	u.Set(promocode.FieldBonusPlatform, v)
+	return u
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *PromoCodeUpsert) UpdateBonusPlatform() *PromoCodeUpsert {
+	u.SetExcluded(promocode.FieldBonusPlatform)
+	return u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *PromoCodeUpsert) ClearBonusPlatform() *PromoCodeUpsert {
+	u.SetNull(promocode.FieldBonusPlatform)
+	return u
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (u *PromoCodeUpsert) SetBonusValidityDays(v int) *PromoCodeUpsert {
+	u.Set(promocode.FieldBonusValidityDays, v)
+	return u
+}
+
+// UpdateBonusValidityDays sets the "bonus_validity_days" field to the value that was provided on create.
+func (u *PromoCodeUpsert) UpdateBonusValidityDays() *PromoCodeUpsert {
+	u.SetExcluded(promocode.FieldBonusValidityDays)
+	return u
+}
+
+// AddBonusValidityDays adds v to the "bonus_validity_days" field.
+func (u *PromoCodeUpsert) AddBonusValidityDays(v int) *PromoCodeUpsert {
+	u.Add(promocode.FieldBonusValidityDays, v)
 	return u
 }
 
@@ -584,6 +751,97 @@ func (u *PromoCodeUpsertOne) AddBonusAmount(v float64) *PromoCodeUpsertOne {
 func (u *PromoCodeUpsertOne) UpdateBonusAmount() *PromoCodeUpsertOne {
 	return u.Update(func(s *PromoCodeUpsert) {
 		s.UpdateBonusAmount()
+	})
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *PromoCodeUpsertOne) SetBonusScopeType(v string) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusScopeType(v)
+	})
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *PromoCodeUpsertOne) UpdateBonusScopeType() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusScopeType()
+	})
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *PromoCodeUpsertOne) ClearBonusScopeType() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusScopeType()
+	})
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *PromoCodeUpsertOne) SetBonusScopeID(v int64) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusScopeID(v)
+	})
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *PromoCodeUpsertOne) AddBonusScopeID(v int64) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.AddBonusScopeID(v)
+	})
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *PromoCodeUpsertOne) UpdateBonusScopeID() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusScopeID()
+	})
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *PromoCodeUpsertOne) ClearBonusScopeID() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusScopeID()
+	})
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *PromoCodeUpsertOne) SetBonusPlatform(v string) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusPlatform(v)
+	})
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *PromoCodeUpsertOne) UpdateBonusPlatform() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusPlatform()
+	})
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *PromoCodeUpsertOne) ClearBonusPlatform() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusPlatform()
+	})
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (u *PromoCodeUpsertOne) SetBonusValidityDays(v int) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusValidityDays(v)
+	})
+}
+
+// AddBonusValidityDays adds v to the "bonus_validity_days" field.
+func (u *PromoCodeUpsertOne) AddBonusValidityDays(v int) *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.AddBonusValidityDays(v)
+	})
+}
+
+// UpdateBonusValidityDays sets the "bonus_validity_days" field to the value that was provided on create.
+func (u *PromoCodeUpsertOne) UpdateBonusValidityDays() *PromoCodeUpsertOne {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusValidityDays()
 	})
 }
 
@@ -942,6 +1200,97 @@ func (u *PromoCodeUpsertBulk) AddBonusAmount(v float64) *PromoCodeUpsertBulk {
 func (u *PromoCodeUpsertBulk) UpdateBonusAmount() *PromoCodeUpsertBulk {
 	return u.Update(func(s *PromoCodeUpsert) {
 		s.UpdateBonusAmount()
+	})
+}
+
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (u *PromoCodeUpsertBulk) SetBonusScopeType(v string) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusScopeType(v)
+	})
+}
+
+// UpdateBonusScopeType sets the "bonus_scope_type" field to the value that was provided on create.
+func (u *PromoCodeUpsertBulk) UpdateBonusScopeType() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusScopeType()
+	})
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (u *PromoCodeUpsertBulk) ClearBonusScopeType() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusScopeType()
+	})
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (u *PromoCodeUpsertBulk) SetBonusScopeID(v int64) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusScopeID(v)
+	})
+}
+
+// AddBonusScopeID adds v to the "bonus_scope_id" field.
+func (u *PromoCodeUpsertBulk) AddBonusScopeID(v int64) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.AddBonusScopeID(v)
+	})
+}
+
+// UpdateBonusScopeID sets the "bonus_scope_id" field to the value that was provided on create.
+func (u *PromoCodeUpsertBulk) UpdateBonusScopeID() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusScopeID()
+	})
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (u *PromoCodeUpsertBulk) ClearBonusScopeID() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusScopeID()
+	})
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (u *PromoCodeUpsertBulk) SetBonusPlatform(v string) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusPlatform(v)
+	})
+}
+
+// UpdateBonusPlatform sets the "bonus_platform" field to the value that was provided on create.
+func (u *PromoCodeUpsertBulk) UpdateBonusPlatform() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusPlatform()
+	})
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (u *PromoCodeUpsertBulk) ClearBonusPlatform() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.ClearBonusPlatform()
+	})
+}
+
+// SetBonusValidityDays sets the "bonus_validity_days" field.
+func (u *PromoCodeUpsertBulk) SetBonusValidityDays(v int) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.SetBonusValidityDays(v)
+	})
+}
+
+// AddBonusValidityDays adds v to the "bonus_validity_days" field.
+func (u *PromoCodeUpsertBulk) AddBonusValidityDays(v int) *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.AddBonusValidityDays(v)
+	})
+}
+
+// UpdateBonusValidityDays sets the "bonus_validity_days" field to the value that was provided on create.
+func (u *PromoCodeUpsertBulk) UpdateBonusValidityDays() *PromoCodeUpsertBulk {
+	return u.Update(func(s *PromoCodeUpsert) {
+		s.UpdateBonusValidityDays()
 	})
 }
 

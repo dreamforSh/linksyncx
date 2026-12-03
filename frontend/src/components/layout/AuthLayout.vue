@@ -24,8 +24,8 @@
       ></div>
     </div>
 
-    <!-- Content Container -->
-    <div class="relative z-10 w-full max-w-md">
+    <!-- Content Container：背景保持静止，只让内容区随路由进场 -->
+    <div class="page-enter relative z-10 w-full max-w-md">
       <!-- Logo/Brand -->
       <div class="mb-8 text-center">
         <!-- Custom Logo or Default Logo -->

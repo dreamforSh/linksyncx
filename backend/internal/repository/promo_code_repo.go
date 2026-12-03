@@ -29,7 +29,10 @@ func (r *promoCodeRepository) Create(ctx context.Context, code *service.PromoCod
 		SetMaxUses(code.MaxUses).
 		SetUsedCount(code.UsedCount).
 		SetStatus(code.Status).
-		SetNotes(code.Notes)
+		SetNotes(code.Notes).
+		SetBonusValidityDays(code.BonusValidityDays).SetNillableBonusScopeType(bonusScopeTypePtr(code.BonusScope)).
+		SetNillableBonusScopeID(bonusScopeIDPtr(code.BonusScope)).
+		SetNillableBonusPlatform(bonusScopePlatformPtr(code.BonusScope))
 
 	if code.ExpiresAt != nil {
 		builder.SetExpiresAt(*code.ExpiresAt)
@@ -100,7 +103,20 @@ func (r *promoCodeRepository) Update(ctx context.Context, code *service.PromoCod
 		SetBonusAmount(code.BonusAmount).
 		SetMaxUses(code.MaxUses).
 		SetStatus(code.Status).
-		SetNotes(code.Notes)
+		SetNotes(code.Notes).
+		SetBonusValidityDays(code.BonusValidityDays)
+	if code.BonusScope != nil {
+		builder.SetNillableBonusScopeType(bonusScopeTypePtr(code.BonusScope)).
+			SetNillableBonusScopeID(bonusScopeIDPtr(code.BonusScope)).
+			SetNillableBonusPlatform(bonusScopePlatformPtr(code.BonusScope))
+		if code.BonusScope.Type == service.BonusScopePlatform {
+			builder.ClearBonusScopeID()
+		} else {
+			builder.ClearBonusPlatform()
+		}
+	} else {
+		builder.ClearBonusScopeType().ClearBonusScopeID().ClearBonusPlatform()
+	}
 
 	if code.ExpiresAt != nil {
 		builder.SetExpiresAt(*code.ExpiresAt)
@@ -269,6 +285,9 @@ func promoCodeEntityToService(m *dbent.PromoCode) *service.PromoCode {
 		Notes:       derefString(m.Notes),
 		CreatedAt:   m.CreatedAt,
 		UpdatedAt:   m.UpdatedAt,
+
+		BonusScope:        bonusScopeFromColumns(m.BonusScopeType, m.BonusScopeID, m.BonusPlatform),
+		BonusValidityDays: m.BonusValidityDays,
 	}
 }
 

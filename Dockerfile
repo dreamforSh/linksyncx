@@ -138,6 +138,10 @@ RUN addgroup -g 1000 sub2api && \
 # Set working directory
 WORKDIR /app
 
+# Tell the in-app updater this is a container: the binary lives in the image
+# layer, so updates must pull a new image instead of replacing the binary.
+ENV UPDATE_DEPLOY_MODE=docker
+
 # Copy binary/resources with ownership to avoid extra full-layer chown copy
 COPY --from=backend-builder --chown=sub2api:sub2api /app/sub2api /app/sub2api
 COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources

@@ -51,6 +51,10 @@ type UsageBillingCommand struct {
 	// 只用于选择账号配额累加语句，不参与幂等指纹；实际累加哪些维度以数据库中的账号配置为准。
 	AccountQuotaHasDailyLimit  bool
 	AccountQuotaHasWeeklyLimit bool
+
+	// BonusScope 本次请求的消费范围（渠道 / 分组 / 平台），BalanceCost 先从匹配该范围的赠送余额中扣，
+	// 不足部分再扣通用余额。不参与幂等指纹：同一请求重试时由同一分组派生，取值一致。
+	BonusScope BonusRequestScope
 }
 
 func (c *UsageBillingCommand) Normalize() {
@@ -177,6 +181,7 @@ type UsageBillingApplyResult struct {
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
 	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
+	BonusCost            float64            // BalanceCost 中由赠送余额支付的部分；其余部分扣通用余额
 	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
 }
 

@@ -41,6 +41,12 @@ type RedeemCode struct {
 	GroupID *int64 `json:"group_id,omitempty"`
 	// ValidityDays holds the value of the "validity_days" field.
 	ValidityDays int `json:"validity_days,omitempty"`
+	// BonusScopeType holds the value of the "bonus_scope_type" field.
+	BonusScopeType *string `json:"bonus_scope_type,omitempty"`
+	// BonusScopeID holds the value of the "bonus_scope_id" field.
+	BonusScopeID *int64 `json:"bonus_scope_id,omitempty"`
+	// BonusPlatform holds the value of the "bonus_platform" field.
+	BonusPlatform *string `json:"bonus_platform,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the RedeemCodeQuery when eager-loading is set.
 	Edges        RedeemCodeEdges `json:"edges"`
@@ -87,9 +93,9 @@ func (*RedeemCode) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case redeemcode.FieldValue:
 			values[i] = new(sql.NullFloat64)
-		case redeemcode.FieldID, redeemcode.FieldUsedBy, redeemcode.FieldGroupID, redeemcode.FieldValidityDays:
+		case redeemcode.FieldID, redeemcode.FieldUsedBy, redeemcode.FieldGroupID, redeemcode.FieldValidityDays, redeemcode.FieldBonusScopeID:
 			values[i] = new(sql.NullInt64)
-		case redeemcode.FieldCode, redeemcode.FieldType, redeemcode.FieldStatus, redeemcode.FieldNotes:
+		case redeemcode.FieldCode, redeemcode.FieldType, redeemcode.FieldStatus, redeemcode.FieldNotes, redeemcode.FieldBonusScopeType, redeemcode.FieldBonusPlatform:
 			values[i] = new(sql.NullString)
 		case redeemcode.FieldUsedAt, redeemcode.FieldCreatedAt, redeemcode.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
@@ -185,6 +191,27 @@ func (_m *RedeemCode) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ValidityDays = int(value.Int64)
 			}
+		case redeemcode.FieldBonusScopeType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_scope_type", values[i])
+			} else if value.Valid {
+				_m.BonusScopeType = new(string)
+				*_m.BonusScopeType = value.String
+			}
+		case redeemcode.FieldBonusScopeID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_scope_id", values[i])
+			} else if value.Valid {
+				_m.BonusScopeID = new(int64)
+				*_m.BonusScopeID = value.Int64
+			}
+		case redeemcode.FieldBonusPlatform:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bonus_platform", values[i])
+			} else if value.Valid {
+				_m.BonusPlatform = new(string)
+				*_m.BonusPlatform = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -273,6 +300,21 @@ func (_m *RedeemCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("validity_days=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ValidityDays))
+	builder.WriteString(", ")
+	if v := _m.BonusScopeType; v != nil {
+		builder.WriteString("bonus_scope_type=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.BonusScopeID; v != nil {
+		builder.WriteString("bonus_scope_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.BonusPlatform; v != nil {
+		builder.WriteString("bonus_platform=")
+		builder.WriteString(*v)
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

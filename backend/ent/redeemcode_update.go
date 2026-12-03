@@ -214,6 +214,73 @@ func (_u *RedeemCodeUpdate) AddValidityDays(v int) *RedeemCodeUpdate {
 	return _u
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_u *RedeemCodeUpdate) SetBonusScopeType(v string) *RedeemCodeUpdate {
+	_u.mutation.SetBonusScopeType(v)
+	return _u
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_u *RedeemCodeUpdate) SetNillableBonusScopeType(v *string) *RedeemCodeUpdate {
+	if v != nil {
+		_u.SetBonusScopeType(*v)
+	}
+	return _u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (_u *RedeemCodeUpdate) ClearBonusScopeType() *RedeemCodeUpdate {
+	_u.mutation.ClearBonusScopeType()
+	return _u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdate) SetBonusScopeID(v int64) *RedeemCodeUpdate {
+	_u.mutation.ResetBonusScopeID()
+	_u.mutation.SetBonusScopeID(v)
+	return _u
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_u *RedeemCodeUpdate) SetNillableBonusScopeID(v *int64) *RedeemCodeUpdate {
+	if v != nil {
+		_u.SetBonusScopeID(*v)
+	}
+	return _u
+}
+
+// AddBonusScopeID adds value to the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdate) AddBonusScopeID(v int64) *RedeemCodeUpdate {
+	_u.mutation.AddBonusScopeID(v)
+	return _u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdate) ClearBonusScopeID() *RedeemCodeUpdate {
+	_u.mutation.ClearBonusScopeID()
+	return _u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_u *RedeemCodeUpdate) SetBonusPlatform(v string) *RedeemCodeUpdate {
+	_u.mutation.SetBonusPlatform(v)
+	return _u
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_u *RedeemCodeUpdate) SetNillableBonusPlatform(v *string) *RedeemCodeUpdate {
+	if v != nil {
+		_u.SetBonusPlatform(*v)
+	}
+	return _u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (_u *RedeemCodeUpdate) ClearBonusPlatform() *RedeemCodeUpdate {
+	_u.mutation.ClearBonusPlatform()
+	return _u
+}
+
 // SetUserID sets the "user" edge to the User entity by ID.
 func (_u *RedeemCodeUpdate) SetUserID(id int64) *RedeemCodeUpdate {
 	_u.mutation.SetUserID(id)
@@ -299,6 +366,16 @@ func (_u *RedeemCodeUpdate) check() error {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.status": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.BonusScopeType(); ok {
+		if err := redeemcode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BonusPlatform(); ok {
+		if err := redeemcode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_platform": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -352,6 +429,27 @@ func (_u *RedeemCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.AddedValidityDays(); ok {
 		_spec.AddField(redeemcode.FieldValidityDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.BonusScopeType(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeType, field.TypeString, value)
+	}
+	if _u.mutation.BonusScopeTypeCleared() {
+		_spec.ClearField(redeemcode.FieldBonusScopeType, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusScopeID(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBonusScopeID(); ok {
+		_spec.AddField(redeemcode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if _u.mutation.BonusScopeIDCleared() {
+		_spec.ClearField(redeemcode.FieldBonusScopeID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.BonusPlatform(); ok {
+		_spec.SetField(redeemcode.FieldBonusPlatform, field.TypeString, value)
+	}
+	if _u.mutation.BonusPlatformCleared() {
+		_spec.ClearField(redeemcode.FieldBonusPlatform, field.TypeString)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -615,6 +713,73 @@ func (_u *RedeemCodeUpdateOne) AddValidityDays(v int) *RedeemCodeUpdateOne {
 	return _u
 }
 
+// SetBonusScopeType sets the "bonus_scope_type" field.
+func (_u *RedeemCodeUpdateOne) SetBonusScopeType(v string) *RedeemCodeUpdateOne {
+	_u.mutation.SetBonusScopeType(v)
+	return _u
+}
+
+// SetNillableBonusScopeType sets the "bonus_scope_type" field if the given value is not nil.
+func (_u *RedeemCodeUpdateOne) SetNillableBonusScopeType(v *string) *RedeemCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusScopeType(*v)
+	}
+	return _u
+}
+
+// ClearBonusScopeType clears the value of the "bonus_scope_type" field.
+func (_u *RedeemCodeUpdateOne) ClearBonusScopeType() *RedeemCodeUpdateOne {
+	_u.mutation.ClearBonusScopeType()
+	return _u
+}
+
+// SetBonusScopeID sets the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdateOne) SetBonusScopeID(v int64) *RedeemCodeUpdateOne {
+	_u.mutation.ResetBonusScopeID()
+	_u.mutation.SetBonusScopeID(v)
+	return _u
+}
+
+// SetNillableBonusScopeID sets the "bonus_scope_id" field if the given value is not nil.
+func (_u *RedeemCodeUpdateOne) SetNillableBonusScopeID(v *int64) *RedeemCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusScopeID(*v)
+	}
+	return _u
+}
+
+// AddBonusScopeID adds value to the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdateOne) AddBonusScopeID(v int64) *RedeemCodeUpdateOne {
+	_u.mutation.AddBonusScopeID(v)
+	return _u
+}
+
+// ClearBonusScopeID clears the value of the "bonus_scope_id" field.
+func (_u *RedeemCodeUpdateOne) ClearBonusScopeID() *RedeemCodeUpdateOne {
+	_u.mutation.ClearBonusScopeID()
+	return _u
+}
+
+// SetBonusPlatform sets the "bonus_platform" field.
+func (_u *RedeemCodeUpdateOne) SetBonusPlatform(v string) *RedeemCodeUpdateOne {
+	_u.mutation.SetBonusPlatform(v)
+	return _u
+}
+
+// SetNillableBonusPlatform sets the "bonus_platform" field if the given value is not nil.
+func (_u *RedeemCodeUpdateOne) SetNillableBonusPlatform(v *string) *RedeemCodeUpdateOne {
+	if v != nil {
+		_u.SetBonusPlatform(*v)
+	}
+	return _u
+}
+
+// ClearBonusPlatform clears the value of the "bonus_platform" field.
+func (_u *RedeemCodeUpdateOne) ClearBonusPlatform() *RedeemCodeUpdateOne {
+	_u.mutation.ClearBonusPlatform()
+	return _u
+}
+
 // SetUserID sets the "user" edge to the User entity by ID.
 func (_u *RedeemCodeUpdateOne) SetUserID(id int64) *RedeemCodeUpdateOne {
 	_u.mutation.SetUserID(id)
@@ -713,6 +878,16 @@ func (_u *RedeemCodeUpdateOne) check() error {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.status": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.BonusScopeType(); ok {
+		if err := redeemcode.BonusScopeTypeValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_scope_type", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_scope_type": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BonusPlatform(); ok {
+		if err := redeemcode.BonusPlatformValidator(v); err != nil {
+			return &ValidationError{Name: "bonus_platform", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.bonus_platform": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -783,6 +958,27 @@ func (_u *RedeemCodeUpdateOne) sqlSave(ctx context.Context) (_node *RedeemCode, 
 	}
 	if value, ok := _u.mutation.AddedValidityDays(); ok {
 		_spec.AddField(redeemcode.FieldValidityDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.BonusScopeType(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeType, field.TypeString, value)
+	}
+	if _u.mutation.BonusScopeTypeCleared() {
+		_spec.ClearField(redeemcode.FieldBonusScopeType, field.TypeString)
+	}
+	if value, ok := _u.mutation.BonusScopeID(); ok {
+		_spec.SetField(redeemcode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBonusScopeID(); ok {
+		_spec.AddField(redeemcode.FieldBonusScopeID, field.TypeInt64, value)
+	}
+	if _u.mutation.BonusScopeIDCleared() {
+		_spec.ClearField(redeemcode.FieldBonusScopeID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.BonusPlatform(); ok {
+		_spec.SetField(redeemcode.FieldBonusPlatform, field.TypeString, value)
+	}
+	if _u.mutation.BonusPlatformCleared() {
+		_spec.ClearField(redeemcode.FieldBonusPlatform, field.TypeString)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -122,6 +122,8 @@ type UsageLog struct {
 	UpstreamModelMismatch *bool
 	// ChannelID 渠道 ID
 	ChannelID *int64
+	// BonusCost 本次请求实际扣费中由赠送余额支付的部分（不落 usage_logs，列表查询时由赠送余额消费流水回填）。
+	BonusCost *float64
 	// ModelMappingChain 模型映射链，如 "a→b→c"
 	ModelMappingChain *string
 	// BillingTier 计费层级标签（per_request/image 模式）

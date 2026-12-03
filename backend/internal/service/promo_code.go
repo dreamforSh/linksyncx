@@ -17,6 +17,11 @@ type PromoCode struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 
+	// BonusScope 非 nil 时，奖励发放为该范围的赠送余额（BonusValidityDays 天后到期，0 表示不过期）；
+	// nil 时沿用旧语义加到通用余额。
+	BonusScope        *BonusScope
+	BonusValidityDays int
+
 	// 关联
 	UsageRecords []PromoCodeUsage
 }
@@ -55,11 +60,13 @@ func (p *PromoCode) IsExpired() bool {
 
 // CreatePromoCodeInput 创建优惠码输入
 type CreatePromoCodeInput struct {
-	Code        string
-	BonusAmount float64
-	MaxUses     int
-	ExpiresAt   *time.Time
-	Notes       string
+	Code              string
+	BonusAmount       float64
+	MaxUses           int
+	ExpiresAt         *time.Time
+	Notes             string
+	BonusScope        *BonusScope
+	BonusValidityDays int
 }
 
 // UpdatePromoCodeInput 更新优惠码输入
@@ -70,4 +77,8 @@ type UpdatePromoCodeInput struct {
 	Status      *string
 	ExpiresAt   *time.Time
 	Notes       *string
+	// BonusScopeSet 为 true 时以 BonusScope 覆盖（BonusScope 为 nil 表示改回通用余额）。
+	BonusScopeSet     bool
+	BonusScope        *BonusScope
+	BonusValidityDays *int
 }

@@ -1634,26 +1634,38 @@ func init() {
 	promocodeDescBonusAmount := promocodeFields[1].Descriptor()
 	// promocode.DefaultBonusAmount holds the default value on creation for the bonus_amount field.
 	promocode.DefaultBonusAmount = promocodeDescBonusAmount.Default.(float64)
+	// promocodeDescBonusScopeType is the schema descriptor for bonus_scope_type field.
+	promocodeDescBonusScopeType := promocodeFields[2].Descriptor()
+	// promocode.BonusScopeTypeValidator is a validator for the "bonus_scope_type" field. It is called by the builders before save.
+	promocode.BonusScopeTypeValidator = promocodeDescBonusScopeType.Validators[0].(func(string) error)
+	// promocodeDescBonusPlatform is the schema descriptor for bonus_platform field.
+	promocodeDescBonusPlatform := promocodeFields[4].Descriptor()
+	// promocode.BonusPlatformValidator is a validator for the "bonus_platform" field. It is called by the builders before save.
+	promocode.BonusPlatformValidator = promocodeDescBonusPlatform.Validators[0].(func(string) error)
+	// promocodeDescBonusValidityDays is the schema descriptor for bonus_validity_days field.
+	promocodeDescBonusValidityDays := promocodeFields[5].Descriptor()
+	// promocode.DefaultBonusValidityDays holds the default value on creation for the bonus_validity_days field.
+	promocode.DefaultBonusValidityDays = promocodeDescBonusValidityDays.Default.(int)
 	// promocodeDescMaxUses is the schema descriptor for max_uses field.
-	promocodeDescMaxUses := promocodeFields[2].Descriptor()
+	promocodeDescMaxUses := promocodeFields[6].Descriptor()
 	// promocode.DefaultMaxUses holds the default value on creation for the max_uses field.
 	promocode.DefaultMaxUses = promocodeDescMaxUses.Default.(int)
 	// promocodeDescUsedCount is the schema descriptor for used_count field.
-	promocodeDescUsedCount := promocodeFields[3].Descriptor()
+	promocodeDescUsedCount := promocodeFields[7].Descriptor()
 	// promocode.DefaultUsedCount holds the default value on creation for the used_count field.
 	promocode.DefaultUsedCount = promocodeDescUsedCount.Default.(int)
 	// promocodeDescStatus is the schema descriptor for status field.
-	promocodeDescStatus := promocodeFields[4].Descriptor()
+	promocodeDescStatus := promocodeFields[8].Descriptor()
 	// promocode.DefaultStatus holds the default value on creation for the status field.
 	promocode.DefaultStatus = promocodeDescStatus.Default.(string)
 	// promocode.StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	promocode.StatusValidator = promocodeDescStatus.Validators[0].(func(string) error)
 	// promocodeDescCreatedAt is the schema descriptor for created_at field.
-	promocodeDescCreatedAt := promocodeFields[7].Descriptor()
+	promocodeDescCreatedAt := promocodeFields[11].Descriptor()
 	// promocode.DefaultCreatedAt holds the default value on creation for the created_at field.
 	promocode.DefaultCreatedAt = promocodeDescCreatedAt.Default.(func() time.Time)
 	// promocodeDescUpdatedAt is the schema descriptor for updated_at field.
-	promocodeDescUpdatedAt := promocodeFields[8].Descriptor()
+	promocodeDescUpdatedAt := promocodeFields[12].Descriptor()
 	// promocode.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	promocode.DefaultUpdatedAt = promocodeDescUpdatedAt.Default.(func() time.Time)
 	// promocode.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -1811,6 +1823,14 @@ func init() {
 	redeemcodeDescValidityDays := redeemcodeFields[10].Descriptor()
 	// redeemcode.DefaultValidityDays holds the default value on creation for the validity_days field.
 	redeemcode.DefaultValidityDays = redeemcodeDescValidityDays.Default.(int)
+	// redeemcodeDescBonusScopeType is the schema descriptor for bonus_scope_type field.
+	redeemcodeDescBonusScopeType := redeemcodeFields[11].Descriptor()
+	// redeemcode.BonusScopeTypeValidator is a validator for the "bonus_scope_type" field. It is called by the builders before save.
+	redeemcode.BonusScopeTypeValidator = redeemcodeDescBonusScopeType.Validators[0].(func(string) error)
+	// redeemcodeDescBonusPlatform is the schema descriptor for bonus_platform field.
+	redeemcodeDescBonusPlatform := redeemcodeFields[13].Descriptor()
+	// redeemcode.BonusPlatformValidator is a validator for the "bonus_platform" field. It is called by the builders before save.
+	redeemcode.BonusPlatformValidator = redeemcodeDescBonusPlatform.Validators[0].(func(string) error)
 	securitysecretMixin := schema.SecuritySecret{}.Mixin()
 	securitysecretMixinFields0 := securitysecretMixin[0].Fields()
 	_ = securitysecretMixinFields0

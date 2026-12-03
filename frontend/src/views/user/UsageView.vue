@@ -702,6 +702,7 @@ const exportToCSV = async () => {
       'First Token (ms)',
       'Duration (ms)',
       'Output Speed (token/s)',
+      'Bonus Cost',
     ]
     const rows = allLogs.map((log) => [
       log.created_at,
@@ -722,6 +723,7 @@ const exportToCSV = async () => {
       log.first_token_ms ?? '',
       log.duration_ms ?? '',
       isImageUsage(log) ? '' : exportTokensPerSecond(log),
+      (log.bonus_cost ?? 0).toFixed(8),
     ].map(escapeCSVValue))
     const csvContent = [
       headers.map(escapeCSVValue).join(','),

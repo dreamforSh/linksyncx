@@ -585,8 +585,9 @@ type GenerateRedeemCodesInput struct {
 	Type         string
 	Value        float64
 	GroupID      *int64 // 订阅类型专用：关联的分组ID
-	ValidityDays int    // 订阅类型专用：有效天数
+	ValidityDays int    // 订阅类型专用：有效天数；赠送余额类型为赠送余额有效天数（<=0 不过期）
 	ExpiresAt    *time.Time
+	BonusScope   *BonusScope // 赠送余额类型专用：赠送范围
 }
 
 type ProxyBatchDeleteResult struct {
@@ -722,7 +723,15 @@ const (
 var ErrRPMStatusUnavailable = infraerrors.New(http.StatusNotImplemented, "RPM_STATUS_UNAVAILABLE", "RPM cache not available")
 
 // adminServiceImpl implements AdminService
+// SetBonusBalanceService 注入赠送余额服务（启动时由 wire 调用），用于校验赠送余额类兑换码的范围。
+func (s *adminServiceImpl) SetBonusBalanceService(b *BonusBalanceService) {
+	if s != nil {
+		s.bonusBalanceService = b
+	}
+}
+
 type adminServiceImpl struct {
+	bonusBalanceService  *BonusBalanceService
 	cfg                  *config.Config
 	userRepo             UserRepository
 	groupRepo            GroupRepository

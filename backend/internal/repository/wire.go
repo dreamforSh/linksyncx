@@ -27,9 +27,10 @@ func ProvideConcurrencyCache(rdb *redis.Client, cfg *config.Config) service.Conc
 }
 
 // ProvideGitHubReleaseClient 创建 GitHub Release 客户端
-// 从配置中读取代理设置，支持国内服务器通过代理访问 GitHub
-func ProvideGitHubReleaseClient(cfg *config.Config) service.GitHubReleaseClient {
-	return NewGitHubReleaseClient(cfg.Update.ProxyURL, cfg.Security.ProxyFallback.AllowDirectOnError)
+// 从配置中读取代理设置（update.proxy_url），支持国内服务器通过代理访问 GitHub；
+// 代理配置不可用时失败关闭，不回退直连。User-Agent 只携带 linksyncx/<版本>。
+func ProvideGitHubReleaseClient(cfg *config.Config, buildInfo service.BuildInfo) service.GitHubReleaseClient {
+	return NewGitHubReleaseClient(cfg.Update.ProxyURL, service.UpdaterUserAgent(buildInfo.Version))
 }
 
 // ProvidePricingRemoteClient 创建定价数据远程客户端
@@ -80,6 +81,7 @@ var ProviderSet = wire.NewSet(
 	NewProxyRepository,
 	NewRedeemCodeRepository,
 	NewPromoCodeRepository,
+	NewBonusBalanceRepository,
 	NewAnnouncementRepository,
 	NewAnnouncementReadRepository,
 	NewUsageLogRepository,

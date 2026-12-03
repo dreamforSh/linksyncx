@@ -10,7 +10,8 @@ import { i18n } from '@/i18n'
 import {
   checkUpdates as checkUpdatesAPI,
   type VersionInfo,
-  type ReleaseInfo
+  type ReleaseInfo,
+  type DeployMode
 } from '@/api/admin/system'
 import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 
@@ -43,6 +44,10 @@ export const useAppStore = defineStore('app', () => {
   const hasUpdate = ref<boolean>(false)
   const buildType = ref<string>('source')
   const releaseInfo = ref<ReleaseInfo | null>(null)
+  // 部署方式：容器内不能原地替换二进制，改为给出 Docker 更新指引。
+  const deployMode = ref<DeployMode>('binary')
+  const canSelfUpdate = ref<boolean>(false)
+  const dockerImage = ref<string>('')
 
   // Auto-incrementing ID for toasts
   let toastIdCounter = 0
@@ -249,6 +254,9 @@ export const useAppStore = defineStore('app', () => {
         has_update: hasUpdate.value,
         build_type: buildType.value,
         release_info: releaseInfo.value || undefined,
+        deploy_mode: deployMode.value,
+        can_self_update: canSelfUpdate.value,
+        docker_image: dockerImage.value || undefined,
         custom: {
           current_version: currentVersion.value,
           latest_version: latestVersion.value,
@@ -273,6 +281,11 @@ export const useAppStore = defineStore('app', () => {
       hasUpdate.value = custom.has_update
       buildType.value = data.build_type || 'source'
       releaseInfo.value = custom.release_info || null
+      deployMode.value = data.deploy_mode === 'docker' ? 'docker' : 'binary'
+      // 旧后端不下发 can_self_update：沿用"发布构建即可在线更新"的原有行为。
+      canSelfUpdate.value =
+        data.can_self_update ?? (buildType.value === 'release' && deployMode.value !== 'docker')
+      dockerImage.value = data.docker_image || ''
       versionLoaded.value = true
       return data
     } catch (error) {
@@ -470,6 +483,9 @@ export const useAppStore = defineStore('app', () => {
     hasUpdate,
     buildType,
     releaseInfo,
+    deployMode,
+    canSelfUpdate,
+    dockerImage,
 
     // Computed
     hasActiveToasts,

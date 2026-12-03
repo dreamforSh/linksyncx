@@ -1055,6 +1055,33 @@ func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo Sett
 	return svc
 }
 
+// ProvideBonusBalanceService 创建赠送余额服务，并注入到准入、鉴权、计费、兑换码、优惠码与用量列表，
+// 同时启动到期清理任务。
+func ProvideBonusBalanceService(
+	repo BonusBalanceRepository,
+	channelService *ChannelService,
+	groupRepo GroupRepository,
+	billingCacheService *BillingCacheService,
+	apiKeyService *APIKeyService,
+	redeemService *RedeemService,
+	promoService *PromoService,
+	usageService *UsageService,
+	adminService AdminService,
+	tw *TimingWheelService,
+) *BonusBalanceService {
+	svc := NewBonusBalanceService(repo, channelService, groupRepo)
+	billingCacheService.SetBonusBalanceEligibility(svc)
+	apiKeyService.SetBonusBalanceEligibility(svc)
+	redeemService.SetBonusBalanceService(svc)
+	promoService.SetBonusBalanceService(svc)
+	usageService.SetBonusBalanceService(svc)
+	if setter, ok := adminService.(interface{ SetBonusBalanceService(*BonusBalanceService) }); ok {
+		setter.SetBonusBalanceService(svc)
+	}
+	svc.StartExpiryLoop(tw)
+	return svc
+}
+
 // ProvideBillingCacheService wires BillingCacheService with its RPM dependencies.
 func ProvideBillingCacheService(
 	cache BillingCache,
@@ -1104,6 +1131,7 @@ var ProviderSet = wire.NewSet(
 	NewProxyService,
 	NewRedeemService,
 	NewPromoService,
+	ProvideBonusBalanceService,
 	NewUsageService,
 	NewDashboardService,
 	ProvidePricingService,

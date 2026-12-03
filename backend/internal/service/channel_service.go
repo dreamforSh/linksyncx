@@ -508,6 +508,40 @@ func (s *ChannelService) GetChannelForGroup(ctx context.Context, groupID int64) 
 	return ch.Clone(), nil
 }
 
+// ChannelIDForGroup 返回分组所属渠道的 ID（不区分渠道启用状态）；无渠道或缓存不可用时返回 0。
+// 赠送余额按渠道归属匹配，渠道临时停用不影响其下分组消费已发放的渠道赠送余额。
+func (s *ChannelService) ChannelIDForGroup(ctx context.Context, groupID int64) int64 {
+	if s == nil || groupID <= 0 {
+		return 0
+	}
+	cache, err := s.loadCache(ctx)
+	if err != nil || cache == nil {
+		return 0
+	}
+	if ch, ok := cache.channelByGroupID[groupID]; ok && ch != nil {
+		return ch.ID
+	}
+	return 0
+}
+
+// ChannelNamesByIDs 从缓存返回渠道名称（不存在的 ID 不出现在结果中）。
+func (s *ChannelService) ChannelNamesByIDs(ctx context.Context, ids []int64) map[int64]string {
+	out := make(map[int64]string, len(ids))
+	if s == nil || len(ids) == 0 {
+		return out
+	}
+	cache, err := s.loadCache(ctx)
+	if err != nil || cache == nil {
+		return out
+	}
+	for _, id := range ids {
+		if ch, ok := cache.byID[id]; ok && ch != nil {
+			out[id] = ch.Name
+		}
+	}
+	return out
+}
+
 // ResponseModelExposedChannels 返回给定渠道 ID 中开启了"向用户显示实际响应模型"的集合。
 // 只读取内存缓存（与网关热路径共用），不会产生额外的数据库查询。
 func (s *ChannelService) ResponseModelExposedChannels(ctx context.Context, ids []int64) map[int64]bool {

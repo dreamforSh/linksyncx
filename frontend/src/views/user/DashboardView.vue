@@ -18,6 +18,13 @@
         :trend="trendData"
         :loading="loading && !stats"
         :balance-action="balanceAction"
+        :bonus-total="bonusTotal"
+      />
+
+      <UserBonusBalancePanel
+        v-if="!authStore.isSimpleMode"
+        :general-balance="user?.balance || 0"
+        @loaded="(o) => (bonusTotal = o.total_remaining)"
       />
 
       <UserDashboardCharts
@@ -48,6 +55,7 @@ import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.v
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
+import UserBonusBalancePanel from '@/components/user/bonus/UserBonusBalancePanel.vue'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
@@ -58,6 +66,8 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const user = computed(() => authStore.user)
+// 当前可用的渠道赠送余额合计（由赠送余额面板加载后回填）
+const bonusTotal = ref(0)
 const stats = ref<UserStatsType | null>(null)
 const loading = ref(false)
 const loadingUsage = ref(false)

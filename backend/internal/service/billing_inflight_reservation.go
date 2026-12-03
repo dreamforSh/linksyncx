@@ -335,6 +335,19 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 	if !allowed {
+		// 只在通用余额不够时才读赠送余额：把本次请求范围内可用的赠送余额计入后重试一次。
+		if bonus, bonusErr := s.applicableBonus(ctx, user.ID, group, PlatformFromGroup(group)); bonusErr == nil && bonus > 0 {
+			balance = math.Max(balance, 0) + bonus
+			retryCtx, retryCancel := context.WithTimeout(context.WithoutCancel(ctx), inflightReservationReserveTimeout)
+			allowed, inflight, err = rc.ReserveInflightBalance(retryCtx, user.ID, requestID, estimate, balance, ttl)
+			retryCancel()
+			if err != nil {
+				logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation failed for user %d (fail-open): %v", user.ID, err)
+				return nil, nil
+			}
+		}
+	}
+	if !allowed {
 		logger.LegacyPrintf("service.billing_cache", "inflight reservation rejected: user=%d balance=%.6f inflight=%.6f estimate=%.6f", user.ID, balance, inflight, estimate)
 		return nil, ErrInsufficientBalance
 	}

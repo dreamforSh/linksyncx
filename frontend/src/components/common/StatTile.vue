@@ -14,14 +14,16 @@
       <div class="skeleton mt-3 h-7 w-28 rounded-md" />
       <div class="skeleton mt-2 h-3.5 w-36 rounded" />
     </template>
-    <template v-else>
+    <!-- 骨架屏 → 真实数值时淡入替换 -->
+    <div v-else class="content-fade-in">
+      <!-- #value 插槽可替换数值本身（如 AnimatedNumber）；value 仍用于 title 提示 -->
       <p class="stat-tile-value" :title="valueTitle || value">
-        {{ value }}<span v-if="unit" class="ml-1 text-sm font-medium text-gray-400 dark:text-dark-400">{{ unit }}</span>
+        <slot name="value">{{ value }}</slot><span v-if="unit" class="ml-1 text-sm font-medium text-gray-400 dark:text-dark-400">{{ unit }}</span>
       </p>
       <div v-if="$slots.default" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
         <slot />
       </div>
-    </template>
+    </div>
 
     <div v-if="$slots.footer && !loading" class="mt-3">
       <slot name="footer" />

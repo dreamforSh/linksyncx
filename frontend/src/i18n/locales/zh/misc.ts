@@ -59,7 +59,14 @@ export default {
     deployScript: '脚本部署',
     deployDocker: 'Docker',
     dockerEditCompose: '修改 docker-compose.yml 中的镜像版本',
-    dockerRecreate: '重新创建容器'
+    dockerRecreate: '重新创建容器',
+    dockerPullImage: '拉取新版本镜像',
+    dockerUpdateHint: '检测到当前运行在容器中，程序位于镜像内，无法一键替换。请在宿主机执行以下命令更新：',
+    dockerLatestTagHint: '若 docker-compose.yml 使用 :latest 标签，执行 docker compose pull && docker compose up -d 即可。',
+    dockerRollbackHint: '容器部署请修改镜像版本后重建容器完成回退，不支持在线回退。',
+    releaseNotesFor: 'v{version} 更新日志',
+    publishedAt: '发布于 {date}',
+    openReleasePage: '在 GitHub 查看发布页'
   },
 
   // Recharge / Subscription Page
