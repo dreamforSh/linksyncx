@@ -60,7 +60,7 @@ func (s *AntigravityGatewayService) forwardClaude(ctx context.Context, c *gin.Co
 	mappedModel := s.getMappedModelForThinkingLevel(
 		account,
 		claudeReq.Model,
-		thinkingIntent.Level,
+		thinkingIntent.Tier,
 	)
 	if mappedModel == "" {
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)

@@ -65,6 +65,9 @@ type UpstreamModelCatalog struct {
 	Warnings             []UpstreamModelSyncWarning       `json:"warnings,omitempty"`
 	DiscoverySource      string                           `json:"discovery_source,omitempty"`
 	GrokModelDiagnostics *GrokModelDiagnostics            `json:"grok_model_diagnostics,omitempty"`
+	// SupersededModels 列出被折叠进 Models 的上游原始 ID（Antigravity 的思考档位变体，
+	// 如 gemini-4-neon-xhigh → gemini-4-neon）。前端同步白名单时据此移除旧条目。
+	SupersededModels []string `json:"superseded_models,omitempty"`
 }
 
 // upstreamModelListFetchResult is the live model list plus an optional Grok
@@ -1620,9 +1623,13 @@ func (s *AccountTestService) syncAntigravityModelCatalog(
 	if account != nil {
 		invalidateAntigravityAccountModelsCache(account, claudeModels)
 	}
+	// 快照保留上游完整目录（变体解析依赖它）；返回给白名单的只有裸模型名，
+	// 思考档位由请求参数选择，SupersededModels 让前端清理旧的带档位条目。
+	folded, superseded, foldedMetadata := foldAntigravityGeminiTierModels(models, metadata)
 	return &UpstreamModelCatalog{
-		Models:   models,
-		Metadata: metadata,
+		Models:           folded,
+		Metadata:         foldedMetadata,
+		SupersededModels: superseded,
 	}, nil
 }
 

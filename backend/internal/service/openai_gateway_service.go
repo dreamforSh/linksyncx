@@ -553,6 +553,12 @@ type OpenAIGatewayService struct {
 	// 剥离跨账号回带（openai_codex_turn_state.go）。
 	openaiCodexTurnStateOrigins sync.Map
 	openaiCodexTurnStateWrites  atomic.Uint64
+	// reasoningMemoState remembers reasoning cache reads and writes so the
+	// Responses→Chat bridges skip repeat Redis round trips
+	// (openai_reasoning_content_memo.go).
+	reasoningMemoOnce     sync.Once
+	reasoningMemoState    *reasoningContentMemo
+	reasoningRefreshSlots chan struct{}
 }
 
 // NewOpenAIGatewayService creates a new OpenAIGatewayService

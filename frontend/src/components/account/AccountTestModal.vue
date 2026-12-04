@@ -358,6 +358,7 @@ const thinkingLevelOptions = computed(() => [
   { value: 'low', label: t('admin.accounts.thinkingLevelLow') },
   { value: 'medium', label: t('admin.accounts.thinkingLevelMedium') },
   { value: 'high', label: t('admin.accounts.thinkingLevelHigh') },
+  { value: 'xhigh', label: t('admin.accounts.thinkingLevelXHigh') },
   { value: 'none', label: t('admin.accounts.thinkingLevelNone') }
 ])
 const supportsThinkingLevelSelect = computed(() => {

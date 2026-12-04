@@ -212,7 +212,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 
 	// Try as plain string input.
 	var inputStr string
-	if err := json.Unmarshal(inputRaw, &inputStr); err == nil {
+	if err := unmarshalJSONString(inputRaw, &inputStr); err == nil {
 		content, _ := json.Marshal(inputStr)
 		var system json.RawMessage
 		if len(systemParts) > 0 {
@@ -523,7 +523,7 @@ func extractTextFromContent(raw json.RawMessage) string {
 		return ""
 	}
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return s
 	}
 	var parts []ResponsesContentPart
@@ -574,7 +574,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessag
 
 	// Try plain string.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return json.Marshal(s)
 	}
 
@@ -629,7 +629,7 @@ func convertResponsesAssistantToAnthropicContent(raw json.RawMessage) (json.RawM
 
 	// Try plain string.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return json.Marshal([]AnthropicContentBlock{{Type: "text", Text: s}})
 	}
 
@@ -736,7 +736,7 @@ func parseContentBlocks(raw json.RawMessage) []AnthropicContentBlock {
 		return blocks
 	}
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return []AnthropicContentBlock{{Type: "text", Text: s}}
 	}
 	return nil
@@ -802,7 +802,7 @@ func normalizeAnthropicInputSchema(schema json.RawMessage) json.RawMessage {
 		m["type"] = json.RawMessage(`"object"`)
 	} else {
 		var typ string
-		if err := json.Unmarshal(typeRaw, &typ); err != nil || typ != "object" {
+		if err := unmarshalJSONString(typeRaw, &typ); err != nil || typ != "object" {
 			return json.RawMessage(emptyObjectSchema)
 		}
 	}
@@ -829,7 +829,7 @@ func normalizeAnthropicInputSchema(schema json.RawMessage) json.RawMessage {
 func convertResponsesToAnthropicToolChoice(raw json.RawMessage) (json.RawMessage, error) {
 	// Try as string first
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		switch s {
 		case "auto":
 			return json.Marshal(map[string]string{"type": "auto"})

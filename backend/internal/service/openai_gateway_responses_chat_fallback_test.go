@@ -467,6 +467,8 @@ func TestForwardResponses_ChatFallbackRestoresReasoningFromCache(t *testing.T) {
 	require.Equal(t, "call_1", gjson.GetBytes(upstream.lastBody, "messages.2.tool_calls.0.id").String())
 	require.Equal(t, "tool", gjson.GetBytes(upstream.lastBody, "messages.3.role").String())
 
-	// 明文 summary 的 item 被回写进缓存（自愈）。
-	require.Equal(t, "plain thinking", cache.snapshotSets()["item_plain"])
+	// 明文 summary 的 item 被回写进缓存（自愈）；回写在后台进行，不挡上游请求。
+	require.Eventually(t, func() bool {
+		return cache.snapshotSets()["item_plain"] == "plain thinking"
+	}, 2*time.Second, 5*time.Millisecond)
 }

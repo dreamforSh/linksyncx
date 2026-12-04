@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -28,8 +29,10 @@ import (
 func f64p(v float64) *float64 { return &v }
 
 type httpUpstreamRecorder struct {
-	lastReq      *http.Request
-	lastBody     []byte
+	lastReq  *http.Request
+	lastBody []byte
+	// lastWireBody is the body as sent, before any Content-Encoding is undone.
+	lastWireBody []byte
 	lastProxyURL string
 	requests     []*http.Request
 	bodies       [][]byte
@@ -69,10 +72,19 @@ func (u *httpUpstreamRecorder) Do(req *http.Request, proxyURL string, accountID 
 	u.lastProxyURL = proxyURL
 	if req != nil && req.Body != nil {
 		b, _ := io.ReadAll(req.Body)
+		u.lastWireBody = b
+		// Record what the upstream would decode: CodeBuddy gzips chat bodies.
+		if strings.EqualFold(req.Header.Get("Content-Encoding"), "gzip") {
+			if zr, err := gzip.NewReader(bytes.NewReader(b)); err == nil {
+				if decoded, err := io.ReadAll(zr); err == nil {
+					b = decoded
+				}
+			}
+		}
 		u.lastBody = b
 		u.bodies = append(u.bodies, append([]byte(nil), b...))
 		_ = req.Body.Close()
-		req.Body = io.NopCloser(bytes.NewReader(b))
+		req.Body = io.NopCloser(bytes.NewReader(u.lastWireBody))
 	}
 	u.requests = append(u.requests, req)
 	if u.err != nil {

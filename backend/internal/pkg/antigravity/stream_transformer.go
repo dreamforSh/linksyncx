@@ -57,7 +57,10 @@ type StreamingProcessor struct {
 	outputTokens      int
 	cacheReadTokens   int
 	imageOutputTokens int
-	hasContent        bool
+	// thinkingTokens 是 outputTokens 中的思考部分（Gemini thoughtsTokenCount），
+	// 只用于向 OpenAI 兼容下游报告 reasoning_tokens，不影响计费总量。
+	thinkingTokens int
+	hasContent     bool
 }
 
 // NewStreamingProcessor 创建流式响应处理器
@@ -117,6 +120,7 @@ func (p *StreamingProcessor) ProcessLineEvents(line string) []apicompat.Anthropi
 		// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
 		p.inputTokens = max(metadata.PromptTokenCount-cached, 0)
 		p.outputTokens = metadata.CandidatesTokenCount + metadata.ThoughtsTokenCount
+		p.thinkingTokens = metadata.ThoughtsTokenCount
 		p.cacheReadTokens = cached
 		p.imageOutputTokens = metadata.ImageOutputTokens()
 	}
@@ -223,6 +227,11 @@ func (p *StreamingProcessor) eventUsage() (apicompat.AnthropicUsage, any) {
 		// 与 usageToMap（字节 API / hook 路径）的出现语义一致：只有非零时才出现缓存字段。
 		CacheCreationInputTokensPresent: usage.CacheCreationInputTokens > 0,
 		CacheReadInputTokensPresent:     usage.CacheReadInputTokens > 0,
+	}
+	// 只在类型化事件路径（OpenAI 兼容层）带出思考 token 明细；usageMapHook 路径
+	// 产出 Claude /v1/messages 线格式，保持原样。
+	if p.thinkingTokens > 0 {
+		typedUsage.OutputTokensDetails = &apicompat.AnthropicOutputTokensDetails{ThinkingTokens: p.thinkingTokens}
 	}
 	if p.usageMapHook == nil {
 		return typedUsage, usage

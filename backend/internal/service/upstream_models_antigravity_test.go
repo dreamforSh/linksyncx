@@ -97,10 +97,12 @@ func TestSyncUpstreamModelCatalogAntigravityPreservesDirectCapabilities(t *testi
 
 	catalog, err := svc.SyncUpstreamModelCatalog(context.Background(), account)
 	require.NoError(t, err)
-	require.Equal(t, []string{"gemini-3.8-flash-high"}, catalog.Models)
-	require.Contains(t, catalog.Metadata, "gemini-3.8-flash-high")
-	metadata := catalog.Metadata["gemini-3.8-flash-high"]
-	require.Equal(t, "Gemini 3.8 Flash High", metadata.DisplayName)
+	// 白名单同步只给裸模型名；变体的能力元数据折叠到裸名上，快照仍按上游变体 ID 保存。
+	require.Equal(t, []string{"gemini-3.8-flash"}, catalog.Models)
+	require.Equal(t, []string{"gemini-3.8-flash-high"}, catalog.SupersededModels)
+	require.Contains(t, catalog.Metadata, "gemini-3.8-flash")
+	metadata := catalog.Metadata["gemini-3.8-flash"]
+	require.Equal(t, "Gemini 3.8 Flash", metadata.DisplayName)
 	require.NotNil(t, metadata.Reasoning)
 	require.True(t, *metadata.Reasoning)
 	require.Equal(t, []string{"high"}, metadata.SupportedReasoningLevels, "fixed variant must advertise only its own reasoning level")
@@ -115,7 +117,10 @@ func TestSyncUpstreamModelCatalogAntigravityPreservesDirectCapabilities(t *testi
 	snapshot, ok := repo.updates[UpstreamModelMetadataExtraKey].(UpstreamModelMetadataSnapshot)
 	require.True(t, ok)
 	require.Equal(t, "antigravity_oauth", snapshot.Source)
-	serializedMetadata, err := json.Marshal(metadata)
+	rawMetadata := metadata
+	rawMetadata.ID = "gemini-3.8-flash-high"
+	rawMetadata.DisplayName = "Gemini 3.8 Flash High"
+	serializedMetadata, err := json.Marshal(rawMetadata)
 	require.NoError(t, err)
 	serializedSnapshotEntry, err := json.Marshal(snapshot.Models["gemini-3.8-flash-high"])
 	require.NoError(t, err)
@@ -221,7 +226,11 @@ func TestSyncUpstreamModelCatalogAntigravityBudgetReasoningLevels(t *testing.T) 
 
 			catalog, err := svc.SyncUpstreamModelCatalog(context.Background(), account)
 			require.NoError(t, err)
-			metadata := catalog.Metadata[tc.model]
+			key := tc.model
+			if base, ok := antigravityGeminiTierBase(tc.model); ok {
+				key = base // 白名单同步把档位变体折叠成裸模型名
+			}
+			metadata := catalog.Metadata[key]
 			require.Equal(t, tc.levels, metadata.SupportedReasoningLevels, "default budget must not restrict configurable models to one reasoning level")
 			require.Equal(t, tc.defaultLevel, metadata.DefaultReasoningLevel)
 			require.Empty(t, catalog.Warnings)

@@ -1133,16 +1133,23 @@ func findAntigravityUpstreamModelForTarget(
 	if !isAntigravityGeminiModel(target) {
 		return antigravity.ClaudeModel{}, "", false
 	}
+	// target 可能是一组档位变体的族名（gemini-4-hydrogen-tiered → -tiered-high / -tiered-xhigh）。
+	for _, suffix := range geminiThinkingVariantOrder("high") {
+		candidate := target + "-" + suffix
+		if src, ok := byID[candidate]; ok {
+			return src, candidate, true
+		}
+	}
 	base := target
 	preferred := "high"
 	if variant, ok := antigravity.SplitGeminiThinkingVariant(target); ok {
 		base = variant.BaseModel
-		if variant.ThinkingLevel != "" {
-			preferred = variant.ThinkingLevel
+		if variant.Effort != "" {
+			preferred = variant.Effort
 		}
 	}
-	for _, level := range geminiThinkingVariantOrder(preferred) {
-		candidate := base + "-" + level
+	for _, suffix := range geminiThinkingVariantOrder(preferred) {
+		candidate := base + "-" + suffix
 		if src, ok := byID[candidate]; ok {
 			return src, candidate, true
 		}

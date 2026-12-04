@@ -175,7 +175,7 @@ func convertAnthropicToResponsesInput(system json.RawMessage, msgs []AnthropicMe
 // x-anthropic-billing-header block; airgate drops it before sending to Codex.
 func parseAnthropicSystemContentParts(raw json.RawMessage) ([]ResponsesContentPart, error) {
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		if isAnthropicBillingHeaderText(s) || s == "" {
 			return nil, nil
 		}
@@ -227,7 +227,7 @@ func anthropicMsgToResponsesItems(m AnthropicMessage) ([]ResponsesInputItem, err
 func anthropicUserToResponses(raw json.RawMessage) ([]ResponsesInputItem, error) {
 	// Try plain string.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		parts := []ResponsesContentPart{{Type: "input_text", Text: s}}
 		partsJSON, err := json.Marshal(parts)
 		if err != nil {
@@ -297,7 +297,7 @@ func anthropicUserToResponses(raw json.RawMessage) ([]ResponsesInputItem, error)
 func anthropicAssistantToResponses(raw json.RawMessage) ([]ResponsesInputItem, error) {
 	// Try plain string.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		parts := []ResponsesContentPart{{Type: "output_text", Text: s}}
 		partsJSON, err := json.Marshal(parts)
 		if err != nil {
@@ -418,7 +418,7 @@ func convertToolResultOutput(b AnthropicContentBlock) (string, []ResponsesConten
 
 	// Try plain string content.
 	var s string
-	if err := json.Unmarshal(b.Content, &s); err == nil {
+	if err := unmarshalJSONString(b.Content, &s); err == nil {
 		if s == "" {
 			s = "(empty)"
 		}

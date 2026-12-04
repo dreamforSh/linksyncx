@@ -29,36 +29,25 @@ const (
 	geminiThinkingBudgetMediumMax = 8192
 )
 
-var geminiThinkingVariantDefaultOrder = []string{
-	"high", "medium", "low", "minimal", "extra-low", "xhigh", "max", "tiered",
-}
-
 // geminiThinkingIntent 表示从请求协议或模型后缀中拆分出来的思考意图。
 type geminiThinkingIntent struct {
-	Level           string // "minimal" | "low" | "medium" | "high"
+	Level           string // 上游 thinkingLevel："minimal" | "low" | "medium" | "high"
+	Tier            string // 变体选择档位："minimal" | "low" | "medium" | "high" | "xhigh" | "max"
 	Disabled        bool
 	Explicit        bool // 客户端显式传入了 reasoning_effort / output_config.effort / thinking
 	FromModelSuffix bool // 思考档位来源于模型名后缀（如 gemini-4-argon-high）
 	Budget          *int // 若由 Claude thinking.budget_tokens 显式提供
 }
 
+// geminiThinkingVariantOrder 返回按"就近档位"排序的变体后缀候选（不含前导 "-"）。
+// 例如请求 xhigh 而上游只有 -high 时落到 -high；请求 minimal 而上游只有 -low/-medium/-high
+// 时落到 -low，而不是直接跳到 -high。
 func geminiThinkingVariantOrder(preferred string) []string {
-	preferred = strings.ToLower(strings.TrimSpace(preferred))
-	if preferred == "" {
-		preferred = "high"
-	}
-	order := make([]string, 0, len(geminiThinkingVariantDefaultOrder)+1)
-	order = append(order, preferred)
-	for _, level := range geminiThinkingVariantDefaultOrder {
-		if level != preferred {
-			order = append(order, level)
-		}
-	}
-	return order
+	return antigravity.GeminiThinkingVariantFallbackOrder(preferred)
 }
 
-// geminiThinkingLevelFromBody 从 Gemini 原生请求体零反序列化提取期望的思考档位（minimal/low/medium/high）。
-// 解析失败或未携带 thinkingConfig 时返回 "high"。
+// geminiThinkingLevelFromBody 从 Gemini 原生请求体零反序列化提取用于挑选上游变体的思考档位
+// （minimal/low/medium/high/xhigh/max）。解析失败或未携带 thinkingConfig 时返回 "high"。
 func geminiThinkingLevelFromBody(body []byte) string {
 	if len(body) == 0 || (!bytes.Contains(body, []byte("thinkingConfig")) && !bytes.Contains(body, []byte("thinking_config"))) {
 		return "high"
@@ -77,11 +66,11 @@ func geminiThinkingLevelFromBody(body []byte) string {
 	if !levelRes.Exists() {
 		levelRes = tc.Get("thinking_level")
 	}
-	if level, disabled, ok := antigravity.NormalizeGeminiThinkingLevel(levelRes.String()); ok {
+	if tier, disabled, ok := antigravity.NormalizeGeminiThinkingTier(levelRes.String()); ok {
 		if disabled {
 			return "low"
 		}
-		return level
+		return tier
 	}
 	budgetRes := tc.Get("thinkingBudget")
 	if !budgetRes.Exists() {
@@ -137,52 +126,64 @@ func resolveGeminiThinkingIntent(
 	variant, hasVariant := antigravity.SplitGeminiThinkingVariant(requestedModel)
 
 	if effort != nil && strings.TrimSpace(*effort) != "" {
-		if level, disabled, ok := antigravity.NormalizeGeminiThinkingLevel(*effort); ok {
-			if disabled {
-				return geminiThinkingIntent{Level: "minimal", Disabled: true, Explicit: true}
-			}
-			return geminiThinkingIntent{Level: level, Explicit: true}
+		if intent, ok := geminiThinkingIntentFromEffort(*effort); ok {
+			return intent
 		}
 	}
 
 	if outputConfig != nil && strings.TrimSpace(outputConfig.Effort) != "" {
-		if level, disabled, ok := antigravity.NormalizeGeminiThinkingLevel(outputConfig.Effort); ok {
-			if disabled {
-				return geminiThinkingIntent{Level: "minimal", Disabled: true, Explicit: true}
-			}
-			return geminiThinkingIntent{Level: level, Explicit: true}
+		if intent, ok := geminiThinkingIntentFromEffort(outputConfig.Effort); ok {
+			return intent
 		}
 	}
 
 	if thinking != nil {
 		switch strings.ToLower(strings.TrimSpace(thinking.Type)) {
 		case "disabled":
-			return geminiThinkingIntent{Level: "minimal", Disabled: true, Explicit: true}
+			return geminiThinkingIntent{Level: "minimal", Tier: "minimal", Disabled: true, Explicit: true}
 		case "enabled", "adaptive":
 			if thinking.BudgetTokens > 0 {
 				b := thinking.BudgetTokens
+				level := antigravity.GeminiThinkingLevelFromBudget(b)
 				return geminiThinkingIntent{
-					Level:    antigravity.GeminiThinkingLevelFromBudget(b),
+					Level:    level,
+					Tier:     level,
 					Explicit: true,
 					Budget:   &b,
 				}
 			}
-			level := "high"
+			level, tier := "high", "high"
 			if hasVariant && variant.ThinkingLevel != "" {
-				level = variant.ThinkingLevel
+				level, tier = variant.ThinkingLevel, variant.Effort
 			}
-			return geminiThinkingIntent{Level: level, Explicit: true}
+			return geminiThinkingIntent{Level: level, Tier: tier, Explicit: true}
 		}
 	}
 
 	if hasVariant && variant.ThinkingLevel != "" {
 		return geminiThinkingIntent{
 			Level:           variant.ThinkingLevel,
+			Tier:            variant.Effort,
 			FromModelSuffix: true,
 		}
 	}
 
-	return geminiThinkingIntent{Level: "high"}
+	return geminiThinkingIntent{Level: "high", Tier: "high"}
+}
+
+// geminiThinkingIntentFromEffort 把 OpenAI reasoning_effort / Claude output_config.effort
+// 拆成两部分：Tier 用于挑选上游变体（保留 xhigh / max），Level 用于上游 thinkingLevel
+// （Gemini 只接受 minimal/low/medium/high）。
+func geminiThinkingIntentFromEffort(raw string) (geminiThinkingIntent, bool) {
+	tier, disabled, ok := antigravity.NormalizeGeminiThinkingTier(raw)
+	if !ok {
+		return geminiThinkingIntent{}, false
+	}
+	if disabled {
+		return geminiThinkingIntent{Level: "minimal", Tier: "minimal", Disabled: true, Explicit: true}, true
+	}
+	level, _, _ := antigravity.NormalizeGeminiThinkingLevel(tier)
+	return geminiThinkingIntent{Level: level, Tier: tier, Explicit: true}, true
 }
 
 // accountRawModelMappingHasKey 判断 key 是否由用户写在账号 credentials.model_mapping 里
@@ -232,15 +233,22 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 		if len(observed) == 0 || slices.Contains(observed, model) {
 			return "", false
 		}
-		if strictWhitelist && !mappingSupportsRequestedModel(raw, model) {
+		if strictWhitelist && !mappingSupportsRequestedModel(raw, model) &&
+			!antigravityWhitelistAllowsGeminiTierAlias(raw, model) {
 			return "", false
 		}
 		if mapped, matched := resolveRequestedModelInMapping(raw, model); matched && strings.TrimSpace(mapped) != model {
 			return "", false
 		}
 		levelPref := strings.TrimSpace(preferred)
+		// 名字本身带后缀、但同时又是一组档位变体的族名（例如上游只有
+		// gemini-4-hydrogen-tiered-high / -tiered-xhigh 时的 gemini-4-hydrogen-tiered），
+		// 优先在该族内按档位解析，避免被当成 gemini-4-hydrogen 的 "-tiered" 档位。
+		if resolved, ok := findObservedGeminiVariant(observed, model, levelPref); ok {
+			return resolved, true
+		}
 		if levelPref == "" {
-			levelPref = variant.ThinkingLevel
+			levelPref = variant.Effort
 		}
 		if resolved, ok := findObservedGeminiVariant(observed, variant.BaseModel, levelPref); ok {
 			return resolved, true
@@ -291,8 +299,8 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 		}
 	}
 
-	for _, level := range order {
-		candidate := model + "-" + level
+	for _, suffix := range order {
+		candidate := model + "-" + suffix
 		var (
 			variantMapped  string
 			variantMatched bool
@@ -315,9 +323,8 @@ func findObservedGeminiVariant(observed []string, baseModel string, preferred st
 	if len(observed) == 0 || strings.TrimSpace(baseModel) == "" {
 		return "", false
 	}
-	order := geminiThinkingVariantOrder(preferred)
-	for _, level := range order {
-		candidate := baseModel + "-" + level
+	for _, suffix := range geminiThinkingVariantOrder(preferred) {
+		candidate := baseModel + "-" + suffix
 		if slices.Contains(observed, candidate) {
 			return candidate, true
 		}

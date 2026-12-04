@@ -77,7 +77,11 @@ func (s *OpenAIGatewayService) sendCodeBuddyUpstreamRequest(
 
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	targetURL := codebuddy.ChatCompletionsURL(creds.Profile)
-	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodPost, targetURL, bytes.NewReader(prepared.Body))
+	// The official clients gzip the chat body; a replayed agent history
+	// shrinks to a fraction, which is most of the upload before the first
+	// token on a large turn.
+	wireBody, contentEncoding := codebuddy.EncodeChatRequestBody(prepared.Body, creds.Profile)
+	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodPost, targetURL, bytes.NewReader(wireBody))
 	releaseUpstreamCtx()
 	if err != nil {
 		return nil, fmt.Errorf("build upstream request: %w", err)
@@ -87,6 +91,7 @@ func (s *OpenAIGatewayService) sendCodeBuddyUpstreamRequest(
 	codebuddy.ApplyHeaders(upstreamReq.Header, codebuddy.CredentialHeaders(codebuddy.IdentityOf(creds)))
 	conversationID := codebuddy.ConversationID(creds.Profile, codeBuddySessionKey(c, account, prepared.Body))
 	codebuddy.ApplyHeaders(upstreamReq.Header, codebuddy.RequestIDHeaders(conversationID))
+	codebuddy.ApplyHeaders(upstreamReq.Header, codebuddy.ChatTransferHeaders(contentEncoding))
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
 
 	proxyURL, proxyErr := account.ProxyURLForOutbound()

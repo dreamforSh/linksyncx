@@ -132,3 +132,59 @@ func TestBuildGenerationConfigWithOptions_Gemini4ThinkingLevel(t *testing.T) {
 		require.False(t, hasBudget)
 	})
 }
+
+func TestNormalizeGeminiThinkingTier(t *testing.T) {
+	tests := []struct {
+		raw          string
+		wantTier     string
+		wantDisabled bool
+		wantOK       bool
+	}{
+		{"xhigh", "xhigh", false, true},
+		{"X-High", "xhigh", false, true},
+		{"max", "max", false, true},
+		{"high", "high", false, true},
+		{"extra-low", "minimal", false, true},
+		{"none", "", true, true},
+		{"bogus", "", false, false},
+	}
+	for _, tt := range tests {
+		tier, disabled, ok := NormalizeGeminiThinkingTier(tt.raw)
+		require.Equal(t, tt.wantTier, tier, tt.raw)
+		require.Equal(t, tt.wantDisabled, disabled, tt.raw)
+		require.Equal(t, tt.wantOK, ok, tt.raw)
+	}
+	// Wire thinkingLevel stays within Gemini's minimal..high range.
+	level, _, _ := NormalizeGeminiThinkingLevel("xhigh")
+	require.Equal(t, "high", level)
+}
+
+func TestGeminiThinkingVariantFallbackOrder(t *testing.T) {
+	require.Equal(t,
+		[]string{"xhigh", "max", "high", "medium", "low", "minimal", "extra-low", "tiered"},
+		GeminiThinkingVariantFallbackOrder("xhigh"))
+	require.Equal(t,
+		[]string{"minimal", "extra-low", "low", "medium", "high", "xhigh", "max", "tiered"},
+		GeminiThinkingVariantFallbackOrder("minimal"))
+	require.Equal(t,
+		[]string{"medium", "high", "low", "xhigh", "minimal", "extra-low", "max", "tiered"},
+		GeminiThinkingVariantFallbackOrder("medium"))
+	require.Equal(t, GeminiThinkingVariantFallbackOrder("high"), GeminiThinkingVariantFallbackOrder(""))
+	require.Equal(t, GeminiThinkingVariantFallbackOrder("minimal"), GeminiThinkingVariantFallbackOrder("none"))
+	require.Equal(t, "tiered", GeminiThinkingVariantFallbackOrder("tiered")[0])
+}
+
+func TestSplitGeminiThinkingVariant_Gemini4Catalog(t *testing.T) {
+	got, ok := SplitGeminiThinkingVariant("gemini-4-hydrogen-tiered-xhigh")
+	require.True(t, ok)
+	require.Equal(t, "gemini-4-hydrogen-tiered", got.BaseModel)
+	require.Equal(t, "xhigh", got.Effort)
+	require.Equal(t, "high", got.ThinkingLevel)
+
+	got, ok = SplitGeminiThinkingVariant("gemini-4-neon-xhigh")
+	require.True(t, ok)
+	require.Equal(t, "gemini-4-neon", got.BaseModel)
+
+	_, ok = SplitGeminiThinkingVariant("gemini-4-hydrogen-sonar")
+	require.False(t, ok, "sonar is a standalone model, not a thinking tier")
+}

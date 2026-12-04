@@ -241,7 +241,10 @@ type AnthropicEventToResponsesState struct {
 	textAccumBuffer            *strings.Builder
 	currentArgsBuffer          *strings.Builder
 	currentSummaryBuffer       *strings.Builder
-	currentSignatureBuffer     *strings.Builder
+	// reasoningSummaryPartOpen 记录当前 reasoning item 是否已发出
+	// reasoning_summary_part.added。DeltaOnly 与完整模式都维护它，保证两边事件生命周期一致。
+	reasoningSummaryPartOpen bool
+	currentSignatureBuffer   *strings.Builder
 
 	// PendingToolInput holds tool arguments that arrived complete on
 	// content_block_start instead of as input_json_delta. It is only consumed at
@@ -417,6 +420,10 @@ func anthToResHandleContentBlockStart(evt *AnthropicStreamEvent, state *Anthropi
 				ID:   state.CurrentItemID,
 			},
 		}))
+		state.reasoningSummaryPartOpen = false
+		if evt.ContentBlock.Thinking != "" {
+			events = append(events, openResponsesReasoningSummaryPart(state)...)
+		}
 
 	case "text":
 		// If we don't have an open message item, open one
@@ -515,12 +522,13 @@ func anthToResHandleContentBlockDelta(evt *AnthropicStreamEvent, state *Anthropi
 		if !state.DeltaOnly {
 			state.CurrentSummary = appendStreamString(&state.currentSummaryBuffer, state.CurrentSummary, evt.Delta.Thinking)
 		}
-		return []ResponsesStreamEvent{makeResponsesEvent(state, "response.reasoning_summary_text.delta", &ResponsesStreamEvent{
+		events := openResponsesReasoningSummaryPart(state)
+		return append(events, makeResponsesEvent(state, "response.reasoning_summary_text.delta", &ResponsesStreamEvent{
 			OutputIndex:  state.OutputIndex,
 			SummaryIndex: 0,
 			Delta:        evt.Delta.Thinking,
 			ItemID:       state.CurrentItemID,
-		})}
+		}))
 
 	case "input_json_delta":
 		if evt.Delta.PartialJSON == "" {
@@ -552,13 +560,25 @@ func anthToResHandleContentBlockDelta(evt *AnthropicStreamEvent, state *Anthropi
 func anthToResHandleContentBlockStop(evt *AnthropicStreamEvent, state *AnthropicEventToResponsesState) []ResponsesStreamEvent {
 	switch state.CurrentItemType {
 	case "reasoning":
-		// Emit reasoning summary done + output item done
+		// Emit reasoning summary done (+ summary part done) + output item done.
+		// done 事件必须重复 delta 累积出的全文：SDK 的累积器以 done.text 为准，
+		// 空串会把已经流出的推理摘要覆盖掉。
 		events := []ResponsesStreamEvent{
 			makeResponsesEvent(state, "response.reasoning_summary_text.done", &ResponsesStreamEvent{
 				OutputIndex:  state.OutputIndex,
 				SummaryIndex: 0,
+				Text:         state.CurrentSummary,
 				ItemID:       state.CurrentItemID,
 			}),
+		}
+		if state.reasoningSummaryPartOpen {
+			state.reasoningSummaryPartOpen = false
+			events = append(events, makeResponsesEvent(state, "response.reasoning_summary_part.done", &ResponsesStreamEvent{
+				OutputIndex:  state.OutputIndex,
+				SummaryIndex: 0,
+				ItemID:       state.CurrentItemID,
+				Part:         &ResponsesContentPart{Type: "summary_text", Text: state.CurrentSummary},
+			}))
 		}
 		events = append(events, closeCurrentResponsesItem(state)...)
 		return events
@@ -693,6 +713,23 @@ func seedToolArguments(input json.RawMessage) string {
 	return trimmed
 }
 
+// openResponsesReasoningSummaryPart 在 reasoning item 出现第一段摘要文本前发出
+// reasoning_summary_part.added。Codex 等 Responses 客户端只有看到 summary_part
+// 生命周期才渲染流式推理摘要，与 Chat→Responses 桥（ensureChatReasoningItem）一致；
+// 没有摘要文本的 redacted thinking 不发空 part。
+func openResponsesReasoningSummaryPart(state *AnthropicEventToResponsesState) []ResponsesStreamEvent {
+	if state.reasoningSummaryPartOpen || state.CurrentItemType != "reasoning" {
+		return nil
+	}
+	state.reasoningSummaryPartOpen = true
+	return []ResponsesStreamEvent{makeResponsesEvent(state, "response.reasoning_summary_part.added", &ResponsesStreamEvent{
+		OutputIndex:  state.OutputIndex,
+		SummaryIndex: 0,
+		ItemID:       state.CurrentItemID,
+		Part:         &ResponsesContentPart{Type: "summary_text"},
+	})}
+}
+
 func closeCurrentResponsesItem(state *AnthropicEventToResponsesState) []ResponsesStreamEvent {
 	if state.CurrentItemType == "" {
 		return nil
@@ -732,6 +769,7 @@ func closeCurrentResponsesItem(state *AnthropicEventToResponsesState) []Response
 	}
 
 	// Reset
+	state.reasoningSummaryPartOpen = false
 	state.CurrentItemType = ""
 	state.CurrentItemID = ""
 	state.CurrentCallID = ""

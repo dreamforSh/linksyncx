@@ -168,7 +168,7 @@ func anthropicMsgToChatMessages(m AnthropicMessage) ([]ChatMessage, error) {
 func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 	// Plain string → single user message.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		content, _ := json.Marshal(s)
 		return []ChatMessage{{Role: "user", Content: content}}, nil
 	}
@@ -255,7 +255,7 @@ func anthropicUserToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 func anthropicAssistantToChatMessages(raw json.RawMessage) ([]ChatMessage, error) {
 	// Plain string → single assistant message.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		content, _ := json.Marshal(s)
 		return []ChatMessage{{Role: "assistant", Content: content}}, nil
 	}

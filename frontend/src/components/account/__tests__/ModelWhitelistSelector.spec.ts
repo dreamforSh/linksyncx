@@ -299,6 +299,37 @@ describe('ModelWhitelistSelector', () => {
     expect(showSuccess).not.toHaveBeenCalled()
   })
 
+  it('replaces Antigravity thinking-tier variants with bare models on sync', async () => {
+    syncUpstreamModels.mockResolvedValue({
+      models: ['gemini-4-neon', 'gemini-4-hydrogen-tiered', 'claude-sonnet-4-6'],
+      superseded_models: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-hydrogen-tiered-high']
+    })
+    const wrapper = mount(ModelWhitelistSelector, {
+      props: {
+        modelValue: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-hydrogen-tiered-high', 'custom-model'],
+        platform: 'antigravity',
+        accountId: 47
+      },
+      global: {
+        stubs: {
+          ModelIcon: true
+        }
+      }
+    })
+
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+    expect(syncButton).toBeDefined()
+    await syncButton!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update:modelValue')).toEqual([[
+      ['custom-model', 'gemini-4-neon', 'gemini-4-hydrogen-tiered', 'claude-sonnet-4-6']
+    ]])
+    expect(showInfo).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsTierFolded')
+  })
+
   it('shows the backend message when upstream sync is rejected', async () => {
     syncUpstreamModels.mockRejectedValue({
       status: 400,

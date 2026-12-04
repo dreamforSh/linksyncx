@@ -1104,8 +1104,11 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 	if mappingSupportsRequestedModel(mapping, requestedModel) {
 		return !a.grokExcludesBuildOnlyModel(requestedModel)
 	}
-	if a.antigravityWhitelistEnabled() && len(rawAntigravityModelMapping(a)) > 0 {
-		return false
+	if a.antigravityWhitelistEnabled() {
+		if raw := rawAntigravityModelMapping(a); len(raw) > 0 {
+			// 白名单列裸模型时，带思考档位后缀的旧写法仍可用（后缀只表达思考强度）。
+			return antigravityWhitelistAllowsGeminiTierAlias(raw, requestedModel)
+		}
 	}
 	normalized := normalizeRequestedModelForLookup(a.Platform, requestedModel)
 	return normalized != requestedModel && mappingSupportsRequestedModel(mapping, normalized) &&

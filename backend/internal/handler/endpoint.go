@@ -119,6 +119,9 @@ func NormalizeInboundEndpoint(path string) string {
 		return EndpointResponses
 	case strings.Contains(path, EndpointGeminiModels):
 		return EndpointGeminiModels
+	case strings.Contains(path, "/v1internal:"):
+		// /antigravity/v1internal:streamGenerateContent → /v1internal:streamGenerateContent
+		return path[strings.Index(path, "/v1internal:"):]
 	case strings.Contains(path, EndpointGeminiCachedContents):
 		return EndpointGeminiCachedContents
 	default:
@@ -244,6 +247,10 @@ func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 		if inbound == EndpointGeminiModels {
 			return EndpointGeminiModels
 		}
+		// 原生 v1internal 入口：上游统一走 streamGenerateContent（非流式在网关侧聚合）。
+		if strings.HasPrefix(inbound, "/v1internal:") {
+			return EndpointAntigravityGenerateContent
+		}
 		return EndpointMessages
 	}
 
@@ -355,6 +362,18 @@ func setActualUpstreamEndpoint(c *gin.Context, endpoint string) {
 	if c != nil {
 		c.Set(ctxKeyActualUpstreamEndpoint, strings.TrimSpace(endpoint))
 	}
+}
+
+// antigravityNativeUpstreamEndpoint 返回 Antigravity OAuth 账号实际调用的上游端点。
+// 这类账号无论入站是 /v1/messages、Chat Completions 还是 Responses，出站都是
+// v1internal:streamGenerateContent；按平台推导会把它误记成 /v1/messages。
+// 上游中转（upstream）账号确实透传到中转站的 /v1/messages，与其他账号一样返回空串，
+// 让 GetUpstreamEndpoint 回到常规推导（同时清掉上一次 failover 尝试留下的值）。
+func antigravityNativeUpstreamEndpoint(account *service.Account) string {
+	if shouldUseAntigravityCompat(account) {
+		return EndpointAntigravityGenerateContent
+	}
+	return ""
 }
 
 func shouldUseAntigravityCompat(account *service.Account) bool {

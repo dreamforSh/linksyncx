@@ -168,6 +168,8 @@ func TestGatewayRoutesGroupModelAllowlistCoversRootAliasRoutes(t *testing.T) {
 		{http.MethodPost, "/backend-api/codex/responses", `{"model":"gpt-4.1"}`},
 		{http.MethodPost, "/backend-api/codex/realtime/calls", `{"session":{"model":"gpt-4.1"},"sdp":"v=0"}`},
 		{http.MethodPost, "/antigravity/v1/messages", `{"model":"gemini-2.5-pro","messages":[]}`},
+		{http.MethodPost, "/antigravity/v1/chat/completions", `{"model":"gemini-4-neon","messages":[]}`},
+		{http.MethodPost, "/antigravity/v1/responses", `{"model":"gemini-4-neon","input":"hi"}`},
 	}
 
 	for _, tc := range paths {

@@ -44,7 +44,7 @@ func webSearchCallResults(item *ResponsesOutput) json.RawMessage {
 			}
 		} else if action.Type == "open_page" {
 			var pageURL string
-			if json.Unmarshal(action.URL, &pageURL) == nil && pageURL != "" {
+			if unmarshalJSONString(action.URL, &pageURL) == nil && pageURL != "" {
 				results = append(results, newWebSearchResult(pageURL))
 			}
 		}

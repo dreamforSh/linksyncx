@@ -472,7 +472,7 @@ type ResponsesTool struct {
 // UnmarshalJSON 容忍字符串形式的工具声明：codex 会以 "name" 简写声明 custom 工具，
 func (t *ResponsesTool) UnmarshalJSON(data []byte) error {
 	var name string
-	if err := json.Unmarshal(data, &name); err == nil {
+	if err := unmarshalJSONString(data, &name); err == nil {
 		*t = ResponsesTool{Type: "custom", Name: name}
 		return nil
 	}
@@ -611,7 +611,7 @@ func (o *ResponsesOutput) UnmarshalJSON(data []byte) error {
 	}
 
 	var argumentString string
-	if err := json.Unmarshal(arguments, &argumentString); err == nil {
+	if err := unmarshalJSONString(arguments, &argumentString); err == nil {
 		o.Arguments = argumentString
 	} else {
 		o.Arguments = string(arguments)

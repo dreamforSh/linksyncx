@@ -279,7 +279,7 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	mappedModel := s.getMappedModelForThinkingLevel(
 		account,
 		request.originalModel,
-		thinkingIntent.Level,
+		thinkingIntent.Tier,
 	)
 	if mappedModel == "" {
 		MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalFeatureGate)
@@ -616,13 +616,16 @@ func (s *AntigravityGatewayService) handleChatCompletionsNonStreamingFromAntigra
 	startTime time.Time,
 	originalModel string,
 ) (*antigravityStreamResult, error) {
-	claudeResponse, result, err := s.collectClaudeStreamResponse(c, resp, startTime, originalModel)
+	claudeResponse, thoughtsTokens, result, err := s.collectClaudeStreamResponseWithThoughts(c, resp, startTime, originalModel)
 	if err != nil {
 		return result, s.mapAntigravityCompatCollectionError(c, err)
 	}
 	var anthropicResponse apicompat.AnthropicResponse
 	if json.Unmarshal(claudeResponse, &anthropicResponse) != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
+	}
+	if thoughtsTokens > 0 {
+		anthropicResponse.Usage.OutputTokensDetails = &apicompat.AnthropicOutputTokensDetails{ThinkingTokens: thoughtsTokens}
 	}
 	responsesResponse := apicompat.AnthropicToResponsesResponse(&anthropicResponse)
 	c.JSON(http.StatusOK, apicompat.ResponsesToChatCompletions(responsesResponse, originalModel))
@@ -635,13 +638,16 @@ func (s *AntigravityGatewayService) handleResponsesNonStreamingFromAntigravity(
 	startTime time.Time,
 	originalModel string,
 ) (*antigravityStreamResult, error) {
-	claudeResponse, result, err := s.collectClaudeStreamResponse(c, resp, startTime, originalModel)
+	claudeResponse, thoughtsTokens, result, err := s.collectClaudeStreamResponseWithThoughts(c, resp, startTime, originalModel)
 	if err != nil {
 		return result, s.mapAntigravityCompatCollectionError(c, err)
 	}
 	var anthropicResponse apicompat.AnthropicResponse
 	if json.Unmarshal(claudeResponse, &anthropicResponse) != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
+	}
+	if thoughtsTokens > 0 {
+		anthropicResponse.Usage.OutputTokensDetails = &apicompat.AnthropicOutputTokensDetails{ThinkingTokens: thoughtsTokens}
 	}
 	c.JSON(http.StatusOK, apicompat.AnthropicToResponsesResponse(&anthropicResponse))
 	return result, nil

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -86,16 +85,19 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 
 	// 自愈回写：历史里带明文 summary 的 reasoning item 刷新进缓存，覆盖 Redis
 	// 被 flush / 跨实例漂移后同 id 的 encrypted-only 副本无法再取明文的情况。
-	s.recacheReasoningItemsFromInput(responsesReq.Input)
-
+	// 条目由转换过程顺带收集（不再单独解码整段 input），写入在后台进行，
+	// 不挡在上游请求之前。
+	var replayedReasoning reasoningItemCollector
 	chatReq, err := apicompat.ResponsesToChatCompletionsRequestWithOptions(&responsesReq, &apicompat.ResponsesToChatOptions{
 		ReasoningContentByID: s.reasoningContentByID,
+		OnReasoningItem:      replayedReasoning.add,
 		EffectiveTools:       &effectiveTools,
 	})
 	if err != nil {
 		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
+	s.refreshReasoningItemsAsync(replayedReasoning.items)
 
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
 	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
@@ -389,37 +391,39 @@ func (s *OpenAIGatewayService) reasoningContentByID(itemID string) string {
 	if s == nil || s.cache == nil {
 		return ""
 	}
+	memo := s.reasoningMemo()
+	now := time.Now()
+	if content, found := memo.lookup(itemID, now); found {
+		return content
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	content, err := s.cache.GetReasoningContent(ctx, itemID)
 	if err != nil {
+		// Only a definite miss is remembered: a Redis error may clear up on
+		// the next request.
+		if errors.Is(err, ErrReasoningContentNotFound) {
+			memo.noteMiss(itemID, now)
+		}
 		return ""
 	}
+	if content == "" {
+		memo.noteMiss(itemID, now)
+		return ""
+	}
+	memo.noteRead(itemID, content)
 	return content
 }
 
-// recacheReasoningItemsFromInput 把请求历史里带明文 summary 的 reasoning item
-// 重新写入缓存（best-effort）。Codex 多数时候会原样回传明文 summary，借机
-// 刷新 TTL 并自愈 Redis 被 flush / 跨实例漂移造成的缓存缺失。
-func (s *OpenAIGatewayService) recacheReasoningItemsFromInput(inputRaw json.RawMessage) {
-	if s == nil || s.cache == nil {
-		return
-	}
-	inputRaw = bytes.TrimSpace(inputRaw)
-	if len(inputRaw) == 0 || inputRaw[0] != '[' {
-		return
-	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(inputRaw, &items); err != nil {
-		return
-	}
-	for _, raw := range items {
-		id, text, ok := apicompat.ExtractResponsesReasoningItem(raw)
-		if !ok || id == "" || text == "" {
-			continue
-		}
-		s.setReasoningContent(id, text)
-	}
+// reasoningItemCollector gathers the plaintext reasoning items a
+// Responses→Chat conversion walks past (ResponsesToChatOptions.OnReasoningItem),
+// so the cache refresh reuses the conversion's decode of the history.
+type reasoningItemCollector struct {
+	items []reasoningItem
+}
+
+func (c *reasoningItemCollector) add(id, text string) {
+	c.items = append(c.items, reasoningItem{id: id, text: text})
 }
 
 // cacheReasoningItemsFromEvents 从 Responses 流事件里提取完成的 reasoning
@@ -464,6 +468,11 @@ func (s *OpenAIGatewayService) setReasoningContent(itemID, content string) {
 	if s == nil || s.cache == nil {
 		return
 	}
+	memo := s.reasoningMemo()
+	now := time.Now()
+	if !memo.needsWrite(itemID, content, now) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := s.cache.SetReasoningContent(ctx, itemID, content, responsesReasoningCacheTTL); err != nil {
@@ -471,7 +480,9 @@ func (s *OpenAIGatewayService) setReasoningContent(itemID, content string) {
 			zap.Error(err),
 			zap.String("item_id", itemID),
 		)
+		return
 	}
+	memo.noteWritten(itemID, content, now)
 }
 
 // deepSeekChatReasoningPlaceholderText 是 Chat Completions 侧 thinking-mode

@@ -13,6 +13,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 type antigravityStreamResult struct {
@@ -233,6 +234,9 @@ func (s *AntigravityGatewayService) handleGeminiStreamToNonStreaming(c *gin.Cont
 		result.usageIncomplete = true
 		return result, fmt.Errorf("failed to marshal response: %w", err)
 	}
+	if IsAntigravityV1InternalWire(c) {
+		respBody = wrapAntigravityV1InternalResponse(respBody)
+	}
 	c.Data(http.StatusOK, "application/json", respBody)
 	return result, nil
 }
@@ -442,21 +446,33 @@ func (s *AntigravityGatewayService) writeGoogleError(c *gin.Context, status int,
 // collectClaudeStreamResponse 收集上游流式响应，转换为 Claude 非流式格式返回
 // 用于处理客户端非流式请求但上游只支持流式的情况
 func (s *AntigravityGatewayService) collectClaudeStreamResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) ([]byte, *antigravityStreamResult, error) {
+	claudeResp, _, result, err := s.collectClaudeStreamResponseWithThoughts(c, resp, startTime, originalModel)
+	return claudeResp, result, err
+}
+
+// collectClaudeStreamResponseWithThoughts 与 collectClaudeStreamResponse 相同，额外返回
+// 上游 usageMetadata.thoughtsTokenCount。Claude 线格式不携带该明细，OpenAI 兼容层用它
+// 报告 reasoning_tokens。
+func (s *AntigravityGatewayService) collectClaudeStreamResponseWithThoughts(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) ([]byte, int, *antigravityStreamResult, error) {
 	finalResponse, result, err := s.collectAntigravityStreamResponse(c, resp, startTime)
 	if err != nil {
-		return nil, result, err
+		return nil, 0, result, err
 	}
 	geminiBody, err := json.Marshal(finalResponse)
 	if err != nil {
 		result.usageIncomplete = true
-		return nil, result, fmt.Errorf("failed to marshal gemini response: %w", err)
+		return nil, 0, result, fmt.Errorf("failed to marshal gemini response: %w", err)
 	}
 	claudeResp, _, err := antigravity.TransformGeminiToClaude(geminiBody, originalModel)
 	if err != nil {
 		result.usageIncomplete = true
-		return nil, result, fmt.Errorf("failed to parse upstream response: %w", err)
+		return nil, 0, result, fmt.Errorf("failed to parse upstream response: %w", err)
 	}
-	return claudeResp, result, nil
+	thoughts := gjson.GetBytes(geminiBody, "usageMetadata.thoughtsTokenCount")
+	if !thoughts.Exists() {
+		thoughts = gjson.GetBytes(geminiBody, "response.usageMetadata.thoughtsTokenCount")
+	}
+	return claudeResp, int(thoughts.Int()), result, nil
 }
 
 // handleClaudeStreamToNonStreaming 收集上游流式响应，转换为 Claude 非流式格式返回

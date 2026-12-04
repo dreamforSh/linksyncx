@@ -711,6 +711,8 @@ export interface SyncUpstreamModelsResult {
   warnings?: UpstreamModelSyncWarning[]
   discovery_source?: 'upstream' | 'configured_fallback'
   grok_model_diagnostics?: GrokModelDiagnostics
+  /** Upstream IDs folded into `models` (Antigravity Gemini thinking-tier variants such as gemini-4-neon-xhigh). */
+  superseded_models?: string[]
 }
 
 export interface UpstreamModelSyncWarning {

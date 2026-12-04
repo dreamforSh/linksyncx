@@ -134,7 +134,7 @@ func anthropicSchemaBranchIsObject(branch map[string]json.RawMessage) bool {
 	}
 	if raw, ok := branch["type"]; ok {
 		var typ string
-		return json.Unmarshal(raw, &typ) == nil && typ == "object"
+		return unmarshalJSONString(raw, &typ) == nil && typ == "object"
 	}
 	_, ok := branch["properties"]
 	return ok

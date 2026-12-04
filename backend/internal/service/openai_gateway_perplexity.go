@@ -144,15 +144,16 @@ func (s *OpenAIGatewayService) forwardPerplexityResponses(
 	clientStream := responsesReq.Stream
 
 	// 自愈回写：与 raw CC 回退路径一致的 reasoning item 缓存刷新。
-	s.recacheReasoningItemsFromInput(responsesReq.Input)
-
+	var replayedReasoning reasoningItemCollector
 	chatReq, err := apicompat.ResponsesToChatCompletionsRequestWithOptions(&responsesReq, &apicompat.ResponsesToChatOptions{
 		ReasoningContentByID: s.reasoningContentByID,
+		OnReasoningItem:      replayedReasoning.add,
 	})
 	if err != nil {
 		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
+	s.refreshReasoningItemsAsync(replayedReasoning.items)
 	// Client tools have already been validated before the typed conversion.
 
 	billingModel := resolveOpenAIForwardModel(account, originalModel, "")

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -58,6 +59,19 @@ func effectiveAPIKeyPlatform(c *gin.Context, apiKey *service.APIKey) string {
 		return ""
 	}
 	return apiKey.Group.Platform
+}
+
+// requestSchedulingPlatform 返回本次请求实际参与调度的平台：/antigravity 等强制平台路由优先，
+// 其余与 effectiveAPIKeyPlatform 一致。用于账号筛选这类必须与调度层（ctxkey.ForcePlatform）
+// 保持一致的判断，避免 Gemini 分组的 key 走 /antigravity/v1/chat/completions 时把选中的
+// Antigravity 账号当成"非 Gemini 账号"全部跳过。
+func requestSchedulingPlatform(c *gin.Context, apiKey *service.APIKey) string {
+	if c != nil {
+		if forced, ok := middleware2.GetForcePlatformFromContext(c); ok && strings.TrimSpace(forced) != "" {
+			return forced
+		}
+	}
+	return effectiveAPIKeyPlatform(c, apiKey)
 }
 
 func openAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey) (string, []service.ReasoningEffortMapping, string, bool) {

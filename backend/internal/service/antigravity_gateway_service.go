@@ -490,9 +490,9 @@ func (s *AntigravityGatewayService) TestConnectionWithOptions(ctx context.Contex
 		return nil, err
 	}
 
-	// 模型映射：结合显式 thinkingLevel 或模型后缀选择真实上游变体
+	// 模型映射：结合显式思考档位（保留 xhigh / max）或模型后缀选择真实上游变体
 	preferredLevel := strings.TrimSpace(thinkingLevel)
-	if normalized, disabled, ok := antigravity.NormalizeGeminiThinkingLevel(preferredLevel); ok {
+	if normalized, disabled, ok := antigravity.NormalizeGeminiThinkingTier(preferredLevel); ok {
 		if disabled {
 			preferredLevel = "low"
 		} else {

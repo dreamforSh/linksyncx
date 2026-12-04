@@ -31,6 +31,12 @@ type ResponsesToChatOptions struct {
 	// longer provide. Return "" on a miss. A nil lookup keeps the original
 	// behavior.
 	ReasoningContentByID func(itemID string) string
+	// OnReasoningItem, when non-nil, receives every input reasoning item that
+	// carries plaintext, as ExtractResponsesReasoningItem would report it (a
+	// non-empty id and text), in input order. It lets the caller refresh its
+	// reasoning cache from the decode the conversion already does instead of
+	// decoding the whole history again.
+	OnReasoningItem func(itemID, text string)
 	// EffectiveTools, when non-nil, is the EffectiveResponsesTools(req) result
 	// the caller already resolved for this request. The conversion uses it
 	// instead of decoding the whole input history a second time.
@@ -159,6 +165,12 @@ func EffectiveResponsesTools(req *ResponsesRequest) ([]ResponsesTool, error) {
 	var rawTools, rawInput []any
 	if err := json.Unmarshal(toolsRaw, &rawTools); err != nil {
 		return nil, fmt.Errorf("decode responses tools for discovery promotion: %w", err)
+	}
+	// Only a declared tool_search can promote anything. Without one, skip
+	// decoding the whole replayed history into generic values: on a long
+	// conversation that decode cost more than the rest of the conversion.
+	if !hasResponsesToolSearchDeclaration(rawTools) {
+		return tools, nil
 	}
 	if err := json.Unmarshal(inputRaw, &rawInput); err != nil {
 		return nil, fmt.Errorf("parse responses input for discovery promotion: %w", err)
@@ -331,7 +343,7 @@ func responsesInputToChatMessagesWithOptions(instructions string, inputRaw json.
 
 	// Bare string input is a single user turn.
 	var inputText string
-	if err := json.Unmarshal(inputRaw, &inputText); err == nil {
+	if err := unmarshalJSONString(inputRaw, &inputText); err == nil {
 		content, _ := json.Marshal(inputText)
 		messages = append(messages, ChatMessage{Role: "user", Content: content})
 		return messages, nil
@@ -442,7 +454,7 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 		var item map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &item); err != nil {
 			var text string
-			if textErr := json.Unmarshal(raw, &text); textErr == nil {
+			if textErr := unmarshalJSONString(raw, &text); textErr == nil {
 				content, _ := json.Marshal(text)
 				messages = append(messages, ChatMessage{Role: "user", Content: content})
 				pendingReasoning = ""
@@ -458,6 +470,11 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 		case "reasoning":
 			if txt := extractResponsesReasoningText(item); txt != "" {
 				pendingReasoning = txt
+				if opts != nil && opts.OnReasoningItem != nil {
+					if id := rawString(item["id"]); id != "" {
+						opts.OnReasoningItem(id, txt)
+					}
+				}
 			} else if opts != nil && opts.ReasoningContentByID != nil {
 				// No plaintext summary (encrypted-only reasoning, e.g. after codex
 				// remote compaction): fall back to the gateway-side cache keyed
@@ -705,7 +722,7 @@ func AgentMessageText(raw json.RawMessage) string {
 		return ""
 	}
 	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	if err := unmarshalJSONString(raw, &text); err == nil {
 		return text
 	}
 	var parts []map[string]json.RawMessage
@@ -734,7 +751,7 @@ func extractToolOutputMedia(outputRaw json.RawMessage) (string, []ChatContentPar
 	}
 
 	var outputString string
-	if err := json.Unmarshal(outputRaw, &outputString); err == nil {
+	if err := unmarshalJSONString(outputRaw, &outputString); err == nil {
 		if isToolOutputImageDataURL(outputString) {
 			return toolOutputMediaMarker, []ChatContentPart{toolOutputImagePart(outputString)}, true
 		}
@@ -1049,7 +1066,7 @@ func responsesContentToChatContent(raw json.RawMessage, role string) (json.RawMe
 	}
 
 	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	if err := unmarshalJSONString(raw, &text); err == nil {
 		return raw, nil
 	}
 
@@ -1362,7 +1379,7 @@ func extractCustomToolCallInput(arguments string) string {
 	}
 	if raw, ok := obj["input"]; ok {
 		var s string
-		if err := json.Unmarshal(raw, &s); err == nil {
+		if err := unmarshalJSONString(raw, &s); err == nil {
 			return s
 		}
 		return trimmed
@@ -1558,7 +1575,7 @@ func chatMessageContentText(raw json.RawMessage) string {
 		return ""
 	}
 	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	if err := unmarshalJSONString(raw, &text); err == nil {
 		return text
 	}
 	var parts []ChatContentPart
@@ -2322,7 +2339,7 @@ func rawString(raw json.RawMessage) string {
 		return ""
 	}
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return s
 	}
 	return ""
@@ -2334,10 +2351,6 @@ func rawNestedString(raw json.RawMessage, key string) string {
 		return ""
 	}
 	return rawString(obj[key])
-}
-
-func bytesTrimSpace(raw json.RawMessage) json.RawMessage {
-	return json.RawMessage(strings.TrimSpace(string(raw)))
 }
 
 func nonEmpty(value, fallback string) string {

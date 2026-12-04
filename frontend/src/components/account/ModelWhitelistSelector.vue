@@ -518,7 +518,15 @@ const syncUpstreamModels = async () => {
       emit('upstream-synced')
     }
 
-    const newModels = [...props.modelValue]
+    // Thinking-tier variants folded into a bare model (gemini-4-neon-xhigh -> gemini-4-neon)
+    // are dropped: the tier is chosen by the request's reasoning effort, not the model ID.
+    const superseded = new Set(
+      (result.superseded_models ?? [])
+        .map(model => model.trim())
+        .filter(model => model && !upstreamModels.includes(model))
+    )
+    const newModels = props.modelValue.filter(model => !superseded.has(model.trim()))
+    const removedCount = props.modelValue.length - newModels.length
     let addedCount = 0
     for (const model of upstreamModels) {
       if (!newModels.includes(model)) {
@@ -541,8 +549,11 @@ const syncUpstreamModels = async () => {
     }
     if (addedCount > 0) {
       appStore.showSuccess(t('admin.accounts.syncUpstreamModelsSuccess', { count: addedCount, total: upstreamModels.length }))
-    } else {
+    } else if (removedCount === 0) {
       appStore.showInfo(t('admin.accounts.syncUpstreamModelsNoChanges', { count: upstreamModels.length }))
+    }
+    if (removedCount > 0) {
+      appStore.showInfo(t('admin.accounts.syncUpstreamModelsTierFolded', { count: removedCount }))
     }
     if (hasPartialMetadata) {
       appStore.showWarning(t('admin.accounts.syncUpstreamModelsMetadataPartial'))

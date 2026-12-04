@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/perplexity"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -319,11 +320,32 @@ func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
 	if !strings.Contains(sentModel, "-") && perplexity.ModelsMatch(sentModel, responseModel) {
 		return true
 	}
+	// Antigravity 的 Gemini 思考档位变体（gemini-4-hydrogen-xhigh、gemini-4-hydrogen-tiered-high）
+	// 在响应 modelVersion 里只报裸模型名；档位后缀不是模型差异。
+	if geminiThinkingVariantMatchesBase(sentModel, responseModel) {
+		return true
+	}
 	// xAI reports the runtime build ID for these supported public aliases.
 	// Canonicalize only for mismatch auditing; keep the raw response model for
 	// observability and for the separate response-model billing safeguards.
 	sentGrokModel := canonicalGrokBuildRuntimeModel(sentModel)
 	return sentGrokModel != "" && sentGrokModel == canonicalGrokBuildRuntimeModel(responseModel)
+}
+
+func geminiThinkingVariantMatchesBase(sentModel, responseModel string) bool {
+	responseModel = strings.TrimPrefix(strings.TrimSpace(responseModel), "models/")
+	current := sentModel
+	for range 3 {
+		variant, ok := antigravity.SplitGeminiThinkingVariant(current)
+		if !ok {
+			return false
+		}
+		if strings.EqualFold(variant.BaseModel, responseModel) {
+			return true
+		}
+		current = variant.BaseModel
+	}
+	return false
 }
 
 func canonicalGrokBuildRuntimeModel(model string) string {

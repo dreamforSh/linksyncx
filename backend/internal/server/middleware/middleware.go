@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
@@ -42,6 +43,13 @@ func ForcePlatform(platform string) gin.HandlerFunc {
 		c.Set(string(ContextKeyForcePlatform), platform)
 		c.Next()
 	}
+}
+
+// isAntigravityV1InternalPath 判断是否为 Antigravity 原生 v1internal 入口
+// （/v1internal:<method> 或 /antigravity/v1internal:<method>），这类入口使用 Google 错误格式。
+func isAntigravityV1InternalPath(path string) bool {
+	path = strings.ToLower(path)
+	return strings.HasPrefix(path, "/v1internal:") || strings.HasPrefix(path, "/antigravity/v1internal:")
 }
 
 // HasForcePlatform 检查是否有强制平台（用于 Handler 跳过分组检查）

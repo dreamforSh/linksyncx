@@ -1476,7 +1476,13 @@ func isAntigravityThinkingTierAlias(model string) bool {
 func normalizeGeminiThinkingTierAlias(model string) string {
 	if variant, ok := antigravity.SplitGeminiThinkingVariant(model); ok {
 		if antigravity.IsGemini4Model(variant.BaseModel) {
-			return strings.ToLower(variant.BaseModel)
+			base := strings.ToLower(variant.BaseModel)
+			// 档位族名本身也带档位后缀（gemini-4-hydrogen-tiered-xhigh → gemini-4-hydrogen-tiered
+			// → gemini-4-hydrogen），继续剥离直到落到公开价卡上的基础模型。
+			if inner, ok := antigravity.SplitGeminiThinkingVariant(base); ok && antigravity.IsGemini4Model(inner.BaseModel) {
+				return strings.ToLower(inner.BaseModel)
+			}
+			return base
 		}
 		switch variant.BaseModel {
 		case "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash":

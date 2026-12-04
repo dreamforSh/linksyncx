@@ -851,6 +851,55 @@ func configuredCodexGeminiReasoningLevels() []configuredCodexReasoningLevel {
 	}
 }
 
+// geminiVariantCodexReasoningLevels 根据同一清单里实际存在的思考变体
+// （如 gemini-4-neon-low/-medium/-high/-xhigh）推导裸 Gemini 模型可选的推理档位，
+// 让 Codex 等 OpenAI 客户端用"裸模型 + reasoning effort"表达原本写在模型名里的档位。
+// 清单里没有任何变体时返回 ok=false，调用方保留静态默认档位。
+func geminiVariantCodexReasoningLevels(modelID string, available map[string]struct{}) ([]configuredCodexReasoningLevel, string, bool) {
+	bare := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(modelID), "models/")))
+	// 注意不能按"名字带档位后缀"直接排除：gemini-4-hydrogen-tiered 既带 -tiered 后缀，
+	// 又是 -tiered-high / -tiered-xhigh 的族名。真正的叶子变体（gemini-4-neon-xhigh）
+	// 在清单里找不到子变体，自然返回 ok=false。
+	if !isGeminiCodexModel(bare) || len(available) == 0 {
+		return nil, "", false
+	}
+	levels := make([]configuredCodexReasoningLevel, 0, 6)
+	for _, tier := range antigravity.GeminiThinkingTiers() {
+		for _, suffix := range antigravity.GeminiThinkingTierSuffixNames(tier) {
+			if _, ok := available[bare+"-"+suffix]; ok {
+				levels = append(levels, configuredCodexReasoningLevel{
+					Effort:      tier,
+					Description: configuredCodexReasoningLevelDescription(tier),
+				})
+				break
+			}
+		}
+	}
+	if len(levels) == 0 {
+		return nil, "", false
+	}
+	defaultLevel := levels[len(levels)-1].Effort
+	for _, level := range levels {
+		if level.Effort == "high" {
+			defaultLevel = "high"
+			break
+		}
+	}
+	return levels, defaultLevel, true
+}
+
+func applyGeminiVariantCodexReasoningLevels(descriptor *configuredCodexModelDescriptor, modelID string, available map[string]struct{}) {
+	if descriptor == nil {
+		return
+	}
+	levels, defaultLevel, ok := geminiVariantCodexReasoningLevels(modelID, available)
+	if !ok {
+		return
+	}
+	descriptor.SupportedReasoningLevels = levels
+	descriptor.DefaultReasoningLevel = &defaultLevel
+}
+
 func grokCodexSupportsReasoningEffort(modelID string) bool {
 	if grokSupportsReasoningEffort(modelID) {
 		return true
@@ -1048,6 +1097,12 @@ func buildCodexModelsManifest(
 ) ([]byte, error) {
 	seen := make(map[string]struct{}, len(modelIDs))
 	models := make([]json.RawMessage, 0, len(modelIDs))
+	available := make(map[string]struct{}, len(modelIDs))
+	for _, modelID := range modelIDs {
+		if id := strings.ToLower(strings.TrimSpace(modelID)); id != "" {
+			available[id] = struct{}{}
+		}
+	}
 	for _, modelID := range modelIDs {
 		modelID = strings.TrimSpace(modelID)
 		if modelID == "" {
@@ -1066,6 +1121,7 @@ func buildCodexModelsManifest(
 		seen[modelID] = struct{}{}
 		descriptor := newConfiguredCodexModelDescriptor(metadataModelID)
 		descriptor.Slug = modelID
+		applyGeminiVariantCodexReasoningLevels(&descriptor, metadataModelID, available)
 		descriptor.SupportsSearchTool = searchToolModels[modelID]
 		if metadata, ok := modelMetadata[modelID]; ok {
 			applyUpstreamModelMetadataToCodexDescriptor(&descriptor, metadata)

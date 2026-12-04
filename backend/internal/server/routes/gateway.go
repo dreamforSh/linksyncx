@@ -546,6 +546,10 @@ func RegisterGatewayRoutes(
 	{
 		antigravityV1.POST("/messages", h.Gateway.Messages)
 		antigravityV1.POST("/messages/count_tokens", h.Gateway.CountTokens)
+		// OpenAI 兼容入口：只调度 Antigravity 账号，经 v1internal 原生协议转发，
+		// 裸模型名 + reasoning_effort 会解析到上游真实的思考档位变体。
+		antigravityV1.POST("/chat/completions", h.Gateway.ChatCompletions)
+		antigravityV1.POST("/responses", h.Gateway.Responses)
 		antigravityV1.GET("/models", h.Gateway.AntigravityModels)
 		antigravityV1.GET("/models/:model", h.Gateway.AntigravityModels)
 		antigravityV1.GET("/usage", h.Gateway.Usage)
@@ -568,6 +572,24 @@ func RegisterGatewayRoutes(
 		antigravityV1Beta.POST("/models/*modelAction", h.Gateway.GeminiV1BetaModels)
 	}
 
+	// Antigravity 原生线格式（cloudcode-pa v1internal）：Antigravity App / agy CLI 等原生客户端
+	// 把 base URL 指向网关即可直连，API Key 走 Authorization: Bearer / x-goog-api-key。
+	// gin 1.9 不支持同前缀多条转义冒号路由，用段内参数 v1internalAction
+	// （= handler.AntigravityV1InternalActionParam）接住 ":<method>"，由 handler 校验。
+	antigravityV1Internal := []gin.HandlerFunc{
+		bodyLimit,
+		clientRequestID,
+		opsErrorLogger,
+		endpointNorm,
+		middleware.ForcePlatform(service.PlatformAntigravity),
+		middleware.APIKeyAuthWithSubscriptionGoogle(apiKeyService, subscriptionService, cfg),
+		groupModelAllowlist, rejectConflictingFields,
+		requireGroupGoogle,
+		h.GroupManagement.GatewayGuard(middleware.GoogleErrorWriter),
+		h.Gateway.AntigravityV1Internal,
+	}
+	r.POST("/v1internal:v1internalAction", antigravityV1Internal...)
+	r.POST("/antigravity/v1internal:v1internalAction", antigravityV1Internal...)
 }
 
 func dispatchCodexModelsGateway(c *gin.Context, openAIHandler, generatedHandler gin.HandlerFunc) {

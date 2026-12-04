@@ -163,6 +163,90 @@ func NormalizeGeminiThinkingLevel(raw string) (level string, disabled bool, ok b
 	}
 }
 
+// geminiThinkingTierLadder lists the variant-selection tiers from shallowest to
+// deepest. Antigravity encodes these tiers in model IDs (gemini-4-neon-low …
+// gemini-4-neon-xhigh), while the wire thinkingLevel only knows minimal..high.
+var geminiThinkingTierLadder = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+
+// geminiThinkingTierSuffixNames maps a tier onto the model-ID suffix names that
+// encode it (without the leading dash), most common spelling first.
+var geminiThinkingTierSuffixNames = map[string][]string{
+	"minimal": {"minimal", "extra-low"},
+	"low":     {"low"},
+	"medium":  {"medium"},
+	"high":    {"high"},
+	"xhigh":   {"xhigh"},
+	"max":     {"max"},
+}
+
+// GeminiThinkingTiers returns the variant-selection tiers from shallowest to deepest.
+func GeminiThinkingTiers() []string {
+	return append([]string(nil), geminiThinkingTierLadder...)
+}
+
+// GeminiThinkingTierSuffixNames returns the model-ID suffix names (without the
+// leading dash) that encode tier, e.g. "minimal" -> ["minimal", "extra-low"].
+func GeminiThinkingTierSuffixNames(tier string) []string {
+	return append([]string(nil), geminiThinkingTierSuffixNames[tier]...)
+}
+
+// NormalizeGeminiThinkingTier normalizes OpenAI/Claude/Gemini effort strings into a
+// model-variant tier. Unlike NormalizeGeminiThinkingLevel it keeps "xhigh" and "max"
+// distinct from "high", so requests can be routed to -xhigh / -max variants while the
+// wire thinkingLevel is still derived with NormalizeGeminiThinkingLevel.
+func NormalizeGeminiThinkingTier(raw string) (tier string, disabled bool, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "xhigh", "x-high", "x_high", "extra-high", "extra_high", "extrahigh":
+		return "xhigh", false, true
+	case "max", "ultra":
+		return "max", false, true
+	}
+	return NormalizeGeminiThinkingLevel(raw)
+}
+
+// GeminiThinkingVariantFallbackOrder returns variant suffix names (without the
+// leading dash) to try for a requested tier, nearest tier first. On equal distance
+// the deeper tier wins, so a missing tier never silently degrades reasoning more
+// than necessary. "tiered" is always the last resort.
+//
+// Examples: "xhigh" -> xhigh, max, high, medium, …; "minimal" -> minimal,
+// extra-low, low, medium, …; unknown/empty -> treated as "high".
+func GeminiThinkingVariantFallbackOrder(preferred string) []string {
+	preferred = strings.ToLower(strings.TrimSpace(preferred))
+	order := make([]string, 0, len(geminiThinkingTierLadder)+3)
+	if preferred == "tiered" {
+		order = append(order, "tiered")
+		preferred = "high"
+	}
+	tier, disabled, ok := NormalizeGeminiThinkingTier(preferred)
+	switch {
+	case disabled:
+		tier = "minimal"
+	case !ok:
+		tier = "high"
+	}
+	idx := 0
+	for i, t := range geminiThinkingTierLadder {
+		if t == tier {
+			idx = i
+			break
+		}
+	}
+	order = append(order, geminiThinkingTierSuffixNames[tier]...)
+	for d := 1; d < len(geminiThinkingTierLadder); d++ {
+		if hi := idx + d; hi < len(geminiThinkingTierLadder) {
+			order = append(order, geminiThinkingTierSuffixNames[geminiThinkingTierLadder[hi]]...)
+		}
+		if lo := idx - d; lo >= 0 {
+			order = append(order, geminiThinkingTierSuffixNames[geminiThinkingTierLadder[lo]]...)
+		}
+	}
+	if order[0] != "tiered" {
+		order = append(order, "tiered")
+	}
+	return order
+}
+
 // GeminiThinkingLevelFromBudget maps a thinking token budget onto a canonical
 // Gemini thinkingLevel. Negative values indicate dynamic thinking ("high").
 func GeminiThinkingLevelFromBudget(budget int) string {

@@ -800,6 +800,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 		}
 		sessionGroupID := derefGroupID(apiKey.GroupID)
+		setActualUpstreamEndpoint(c, antigravityNativeUpstreamEndpoint(account))
 		if account.Platform == service.PlatformAntigravity &&
 			account.Type != service.AccountTypeAPIKey &&
 			account.Type != service.AccountTypeUpstream {

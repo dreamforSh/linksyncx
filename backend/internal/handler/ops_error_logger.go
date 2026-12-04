@@ -2143,7 +2143,7 @@ func resolveOpsPlatform(ctx context.Context, apiKey *service.APIKey, fallback st
 func guessPlatformFromPath(path string) string {
 	p := strings.ToLower(path)
 	switch {
-	case strings.HasPrefix(p, "/antigravity/"):
+	case strings.HasPrefix(p, "/antigravity/"), strings.HasPrefix(p, "/v1internal:"):
 		return service.PlatformAntigravity
 	case strings.HasPrefix(p, "/v1beta/"):
 		return service.PlatformGemini

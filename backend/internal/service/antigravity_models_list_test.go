@@ -293,7 +293,9 @@ func TestSyncUpstreamModelCatalog_AntigravityPersistsCatalogAndUnlocksNewUpstrea
 	catalog, err := svc.SyncUpstreamModelCatalog(context.Background(), account)
 	require.NoError(t, err)
 	require.Empty(t, catalog.Warnings, "Antigravity sync must not emit false incomplete-metadata warnings")
-	require.ElementsMatch(t, []string{"claude-opus-5-6", "gemini-4-carbon-high", "gemini-4-carbon-low"}, catalog.Models)
+	// 返回给白名单的是裸模型名（思考档位由请求参数选择），快照仍保存完整的上游变体目录。
+	require.ElementsMatch(t, []string{"claude-opus-5-6", "gemini-4-carbon"}, catalog.Models)
+	require.ElementsMatch(t, []string{"gemini-4-carbon-high", "gemini-4-carbon-low"}, catalog.SupersededModels)
 	require.Equal(t, int64(9201), repo.savedAccountID)
 	require.Contains(t, repo.savedUpdates, AntigravityModelCatalogExtraKey)
 

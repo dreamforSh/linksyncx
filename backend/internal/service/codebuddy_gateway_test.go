@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -368,4 +369,53 @@ func TestCodeBuddyDeepSeekModelMetadata(t *testing.T) {
 	require.Equal(t, "max", *descriptor.DefaultReasoningLevel)
 	require.Len(t, descriptor.SupportedReasoningLevels, 2)
 	require.Equal(t, int64(1_000_000), descriptor.ContextWindow)
+}
+
+// The official clients gzip the chat body: always on the CLI profiles and
+// international WorkBuddy, from 1 KiB on domestic WorkBuddy. The reply is
+// asked for uncompressed.
+func TestCodeBuddyChatBodyGzippedOnTheWire(t *testing.T) {
+	small := []byte(`{"model":"glm-5.2","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	large := []byte(`{"model":"glm-5.2","stream":true,"messages":[{"role":"user","content":"` + strings.Repeat("x", 2048) + `"}]}`)
+	cases := []struct {
+		profile string
+		body    []byte
+		gzipped bool
+	}{
+		{codebuddy.ProfileCNCLI, small, true},
+		{codebuddy.ProfileIntlCLI, small, true},
+		{codebuddy.ProfileIntlWork, small, true},
+		{codebuddy.ProfileCNWork, small, false},
+		{codebuddy.ProfileCNWork, large, true},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s/%d", tc.profile, len(tc.body)), func(t *testing.T) {
+			c, _ := newCodeBuddyTestContext("/v1/chat/completions", tc.body)
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader(codeBuddySSE(
+					`{"id":"c1","model":"glm-5.2","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`,
+				))),
+			}}
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			_, err := svc.ForwardAsChatCompletions(context.Background(), c, codeBuddyTestAccount(tc.profile), tc.body, "", "")
+			require.NoError(t, err)
+
+			req := upstream.lastReq
+			require.Equal(t, "identity", req.Header.Get("Accept-Encoding"))
+			require.Equal(t, "application/json", req.Header.Get("Content-Type"))
+			prepared, err := codebuddy.PrepareChatBody(tc.body, tc.profile)
+			require.NoError(t, err)
+			require.Equal(t, string(prepared), string(upstream.lastBody), "decoded body is the prepared body")
+			if !tc.gzipped {
+				require.Empty(t, req.Header.Get("Content-Encoding"))
+				require.Equal(t, string(prepared), string(upstream.lastWireBody))
+				return
+			}
+			require.Equal(t, "gzip", req.Header.Get("Content-Encoding"))
+			require.Equal(t, int64(len(upstream.lastWireBody)), req.ContentLength)
+			require.Equal(t, []byte{0x1f, 0x8b}, upstream.lastWireBody[:2])
+		})
+	}
 }

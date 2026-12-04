@@ -301,7 +301,7 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 	}
 
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return s, nil
 	}
 
@@ -417,7 +417,7 @@ func parseChatMessageContent(raw json.RawMessage) (chatMessageContent, error) {
 	}
 
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return chatMessageContent{Text: &s}, nil
 	}
 
@@ -605,7 +605,7 @@ func convertChatToolChoiceToResponses(raw json.RawMessage) json.RawMessage {
 func convertChatFunctionCallToToolChoice(raw json.RawMessage) (json.RawMessage, error) {
 	// Try string first ("auto", "none", etc.) — pass through as-is.
 	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if err := unmarshalJSONString(raw, &s); err == nil {
 		return json.Marshal(s)
 	}
 

@@ -141,13 +141,16 @@ func normalizeIngressRejectIP(raw string) string {
 func ingressRejectRoute(path string) (string, string) {
 	path = strings.ToLower(strings.TrimSpace(path))
 	switch {
-	case strings.HasPrefix(path, "/antigravity/v1beta"):
+	case strings.HasPrefix(path, "/antigravity/v1beta"), isAntigravityV1InternalPath(path):
 		return "antigravity", "google"
 	case strings.HasPrefix(path, "/v1beta"):
 		return "gemini", "google"
 	case strings.HasPrefix(path, "/backend-api/codex"):
 		return "codex", "openai"
 	case strings.HasPrefix(path, "/antigravity"):
+		if strings.Contains(path, "/chat/completions") || strings.Contains(path, "/responses") {
+			return "antigravity", "openai"
+		}
 		return "antigravity", "anthropic"
 	case strings.Contains(path, "/messages"):
 		return "messages", "anthropic"
