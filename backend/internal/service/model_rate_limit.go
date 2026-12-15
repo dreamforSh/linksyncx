@@ -41,6 +41,9 @@ func (a *Account) getRateLimitRemainingForKey(key string) time.Duration {
 }
 
 func (a *Account) isModelRateLimitedWithContext(ctx context.Context, requestedModel string) bool {
+	if !a.hasModelRateLimits() {
+		return false
+	}
 	for _, key := range a.modelRateLimitKeysForRequest(ctx, requestedModel) {
 		if a.isRateLimitActiveForKey(key) {
 			return true
@@ -56,6 +59,9 @@ func (a *Account) GetModelRateLimitRemainingTime(requestedModel string) time.Dur
 }
 
 func (a *Account) GetModelRateLimitRemainingTimeWithContext(ctx context.Context, requestedModel string) time.Duration {
+	if !a.hasModelRateLimits() {
+		return 0
+	}
 	remaining := time.Duration(0)
 	for _, key := range a.modelRateLimitKeysForRequest(ctx, requestedModel) {
 		if keyRemaining := a.getRateLimitRemainingForKey(key); keyRemaining > remaining {
@@ -65,15 +71,26 @@ func (a *Account) GetModelRateLimitRemainingTimeWithContext(ctx context.Context,
 	return remaining
 }
 
+// Most accounts have no model cooldown. Avoid catalog and alias resolution
+// for every candidate when there are no limits to check.
+func (a *Account) hasModelRateLimits() bool {
+	if a == nil {
+		return false
+	}
+	limits, _ := a.Extra[modelRateLimitsKey].(map[string]any)
+	return len(limits) != 0
+}
+
 func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedModel string) []string {
 	if a == nil {
 		return nil
 	}
 
-	modelKey := a.GetMappedModel(requestedModel)
 	if a.Platform == PlatformAntigravity {
-		modelKey = resolveFinalAntigravityModelKey(ctx, a, requestedModel)
-	} else if mappedModel, matched := a.ResolveAnthropicOAuthMappedModel(requestedModel); matched {
+		return antigravityModelRateLimitKeys(a, resolveFinalAntigravityModelKey(ctx, a, requestedModel))
+	}
+	modelKey := a.GetMappedModel(requestedModel)
+	if mappedModel, matched := a.ResolveAnthropicOAuthMappedModel(requestedModel); matched {
 		// Anthropic OAuth/SetupToken 按最终上游模型（映射 + 短 ID 标准化）匹配，与转发时记录限流的模型一致。
 		modelKey = mappedModel
 	}
@@ -84,8 +101,6 @@ func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedMod
 
 	keys := []string{modelKey}
 	switch a.Platform {
-	case PlatformAntigravity:
-		return antigravityModelRateLimitKeys(a, modelKey)
 	case PlatformOpenAI:
 		if openAIImageGenerationRateLimitApplies(ctx, requestedModel, modelKey) && modelKey != openAIImageGenerationRateLimitKey {
 			keys = append(keys, openAIImageGenerationRateLimitKey)
@@ -146,8 +161,39 @@ func OpenAIImagesEndpointFromContext(ctx context.Context) bool {
 	return ok && enabled
 }
 
+type antigravityRequestTierKey struct{}
+
+// WithAntigravityRequestTier carries just the effort into scheduling. Reuse
+// the parsed body index so we do not rescan a long conversation per account.
+func WithAntigravityRequestTier(ctx context.Context, p *ParsedRequest) context.Context {
+	if p == nil || p.bodyIndex == nil {
+		return ctx
+	}
+	effort := p.OutputEffort
+	if effort == "" {
+		effort = p.bodyIndex.getPath("reasoning", "effort").String()
+	}
+	if effort == "" {
+		effort = p.bodyIndex.get("reasoning_effort").String()
+	}
+	thinking := antigravityThinkingFromParsed(p)
+	if effort == "" && thinking == nil {
+		return ctx
+	}
+	intent := resolveGeminiThinkingIntent(&effort, thinking, nil, p.Model)
+	return context.WithValue(ctx, antigravityRequestTierKey{}, intent.Tier)
+}
+
+func WithAntigravityNativeTier(ctx context.Context, body []byte) context.Context {
+	return context.WithValue(ctx, antigravityRequestTierKey{}, geminiThinkingLevelFromBody(body))
+}
+
 func resolveFinalAntigravityModelKey(ctx context.Context, account *Account, requestedModel string) string {
-	modelKey := mapAntigravityModel(account, requestedModel)
+	var tier string
+	if ctx != nil {
+		tier, _ = ctx.Value(antigravityRequestTierKey{}).(string)
+	}
+	modelKey := mapAntigravityModelForTier(account, requestedModel, tier)
 	if modelKey == "" {
 		return ""
 	}
@@ -159,7 +205,7 @@ func resolveFinalAntigravityModelKey(ctx context.Context, account *Account, requ
 }
 
 func isAntigravityGeminiModel(model string) bool {
-	return strings.HasPrefix(normalizeAntigravityModelName(model), "gemini-")
+	return AntigravityTextProtocol(model) == PlatformGemini
 }
 
 func antigravityModelRateLimitKeys(account *Account, model string) []string {

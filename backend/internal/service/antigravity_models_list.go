@@ -503,7 +503,7 @@ func mergeProjectedAntigravityModels(
 			continue
 		}
 		if includeGeminiAliases {
-			if bare, ok := bareGeminiModelFromThinkingVariant(id); ok && antigravityAllowsBareGeminiAlias(acc, raw, bare) {
+			if bare, ok := bareAntigravityModelFromThinkingVariant(id); ok && antigravityAllowsBareTierAlias(acc, raw, bare) {
 				bareDisplay := antigravity.BaseDisplayNameFromThinkingVariant(item.DisplayName, bare)
 				if existing, exists := byID[bare]; !exists {
 					byID[bare] = antigravity.ClaudeModel{ID: bare, Type: "model", DisplayName: bareDisplay, CreatedAt: item.CreatedAt}
@@ -951,15 +951,15 @@ func claudeModelsFromAvailable(resp *antigravity.FetchAvailableModelsResponse) [
 }
 
 // projectAntigravityAccountModels publishes an account's public model list:
-//   - Empty stored mapping: returns all upstream models plus split bare Gemini names
+//   - Empty stored mapping: returns all upstream models plus split bare model names
 //     derived from thinking-suffixed upstream IDs (e.g. gemini-4-argon-high -> also
 //     publishes gemini-4-argon so clients can select the model and thinking effort independently).
 //   - Strict whitelist mode (model_restriction_mode="whitelist"): only publishes models
-//     matched by raw model_mapping, resolving Gemini bare/thinking-tier targets against
+//     matched by raw model_mapping, resolving bare/thinking-tier targets against
 //     available upstream thinking variants.
 //   - Explicit mapping mode (model_restriction_mode="mapping"): publishes configured
 //     aliases (whose targets exist upstream) alongside all live upstream models and their
-//     split bare Gemini names so newly released models (such as Gemini 4) are never hidden.
+//     split bare model names so newly released models (such as Gemini 4) are never hidden.
 //   - Legacy stored mapping without model_restriction_mode: respects custom restrictions,
 //     while allowing newly released upstream Gemini models through when the legacy mapping
 //     already covers Gemini models (consistent with Account.resolveModelMapping after
@@ -999,7 +999,7 @@ func projectAntigravityAccountModels(upstream []antigravity.ClaudeModel, account
 			seen[id] = struct{}{}
 			out = append(out, byID[id])
 		}
-		out = appendSplitBareGeminiModels(out, seen, func(string) bool { return true })
+		out = appendSplitBareAntigravityModels(out, seen, func(string) bool { return true })
 		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 		return out
 	}
@@ -1055,7 +1055,7 @@ func projectAntigravityAccountModels(upstream []antigravity.ClaudeModel, account
 		seen[id] = struct{}{}
 		display := strings.TrimSpace(src.DisplayName)
 		if id != matchedUpstreamID {
-			if bare, ok := bareGeminiModelFromThinkingVariant(matchedUpstreamID); ok && strings.EqualFold(bare, id) {
+			if bare, ok := bareAntigravityModelFromThinkingVariant(matchedUpstreamID); ok && strings.EqualFold(bare, id) {
 				display = antigravity.BaseDisplayNameFromThinkingVariant(src.DisplayName, id)
 			} else {
 				display = id
@@ -1076,15 +1076,15 @@ func projectAntigravityAccountModels(upstream []antigravity.ClaudeModel, account
 		})
 	}
 
-	out = appendSplitBareGeminiModels(out, seen, func(bare string) bool {
-		return antigravityAllowsBareGeminiAlias(account, effectiveMapping, bare)
+	out = appendSplitBareAntigravityModels(out, seen, func(bare string) bool {
+		return antigravityAllowsBareTierAlias(account, effectiveMapping, bare)
 	})
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
-func appendSplitBareGeminiModels(
+func appendSplitBareAntigravityModels(
 	models []antigravity.ClaudeModel,
 	seen map[string]struct{},
 	allow func(bare string) bool,
@@ -1094,7 +1094,7 @@ func appendSplitBareGeminiModels(
 	}
 	extras := make([]antigravity.ClaudeModel, 0)
 	for _, m := range models {
-		bare, ok := bareGeminiModelFromThinkingVariant(m.ID)
+		bare, ok := bareAntigravityModelFromThinkingVariant(m.ID)
 		if !ok {
 			continue
 		}
@@ -1130,7 +1130,7 @@ func findAntigravityUpstreamModelForTarget(
 	if src, ok := byID[target]; ok {
 		return src, target, true
 	}
-	if !isAntigravityGeminiModel(target) {
+	if !isAntigravityGeminiModel(target) && !antigravity.IsClaudeThinkingTierBase(target) {
 		return antigravity.ClaudeModel{}, "", false
 	}
 	// target 可能是一组档位变体的族名（gemini-4-hydrogen-tiered → -tiered-high / -tiered-xhigh）。
@@ -1142,7 +1142,7 @@ func findAntigravityUpstreamModelForTarget(
 	}
 	base := target
 	preferred := "high"
-	if variant, ok := antigravity.SplitGeminiThinkingVariant(target); ok {
+	if variant, ok := antigravity.SplitThinkingVariant(target); ok {
 		base = variant.BaseModel
 		if variant.Effort != "" {
 			preferred = variant.Effort
@@ -1169,7 +1169,7 @@ func antigravityMappingHasGeminiEntry(mapping map[string]string) bool {
 	return false
 }
 
-func antigravityAllowsBareGeminiAlias(account *Account, mapping map[string]string, bare string) bool {
+func antigravityAllowsBareTierAlias(account *Account, mapping map[string]string, bare string) bool {
 	if strings.TrimSpace(bare) == "" {
 		return false
 	}
@@ -1177,14 +1177,14 @@ func antigravityAllowsBareGeminiAlias(account *Account, mapping map[string]strin
 		return true
 	}
 	if account != nil && account.antigravityWhitelistEnabled() {
-		return mappingSupportsRequestedModel(mapping, bare)
+		return mappingSupportsRequestedModel(mapping, bare) || antigravityWhitelistAllowsBareAlias(mapping, bare)
 	}
 	if mappingSupportsRequestedModel(mapping, bare) {
 		return true
 	}
 	// Non-whitelist account that already exposes at least one thinking variant for this base model.
 	for alias := range mapping {
-		if variantBase, ok := bareGeminiModelFromThinkingVariant(alias); ok && strings.EqualFold(variantBase, bare) {
+		if variantBase, ok := bareAntigravityModelFromThinkingVariant(alias); ok && strings.EqualFold(variantBase, bare) {
 			return true
 		}
 	}

@@ -111,6 +111,12 @@ func recordAntigravityAvailableModelsFromQuota(account *Account, resp *antigravi
 }
 
 func getAntigravityObservedLiveModels(accountID int64) ([]string, uint64) {
+	models, sig := antigravityObservedLiveView(accountID)
+	return append([]string(nil), models...), sig
+}
+
+// Entries are replaced in full under the lock. This view must never be mutated.
+func antigravityObservedLiveView(accountID int64) ([]string, uint64) {
 	if accountID <= 0 {
 		return nil, 0
 	}
@@ -120,9 +126,7 @@ func getAntigravityObservedLiveModels(accountID int64) ([]string, uint64) {
 	if !ok || len(entry.models) == 0 {
 		return nil, 0
 	}
-	out := make([]string, len(entry.models))
-	copy(out, entry.models)
-	return out, entry.sig
+	return entry.models, entry.sig
 }
 
 // SetAntigravityModelCatalogSnapshot stores the synced Antigravity catalog in account.Extra.
@@ -222,13 +226,19 @@ func (a *Account) AntigravityObservedModelIDs() ([]string, map[string]string) {
 		models = append(models, id)
 	}
 
-	liveIDs, _ := getAntigravityObservedLiveModels(a.ID)
+	liveIDs, _ := antigravityObservedLiveView(a.ID)
 	for _, id := range liveIDs {
 		add(id)
 	}
 
 	var deprecated map[string]string
-	if snapshot := a.GetAntigravityModelCatalogSnapshot(); snapshot != nil {
+	// For database JSON snapshots the key set is already available. Avoid
+	// marshaling all model capabilities on every request just to read IDs.
+	if ids, ok := antigravitySnapshotModels(a.Extra, AntigravityModelCatalogExtraKey); ok {
+		for id := range ids {
+			add(id)
+		}
+	} else if snapshot := a.GetAntigravityModelCatalogSnapshot(); snapshot != nil {
 		for id := range snapshot.Models {
 			add(id)
 		}
@@ -244,7 +254,11 @@ func (a *Account) AntigravityObservedModelIDs() ([]string, map[string]string) {
 		}
 	}
 
-	if metaSnapshot := a.GetUpstreamModelMetadataSnapshot(); metaSnapshot != nil {
+	if ids, ok := antigravitySnapshotModels(a.Extra, UpstreamModelMetadataExtraKey); ok {
+		for id := range ids {
+			add(id)
+		}
+	} else if metaSnapshot := a.GetUpstreamModelMetadataSnapshot(); metaSnapshot != nil {
 		for id := range metaSnapshot.Models {
 			add(id)
 		}
@@ -256,13 +270,22 @@ func (a *Account) AntigravityObservedModelIDs() ([]string, map[string]string) {
 	return models, deprecated
 }
 
+func antigravitySnapshotModels(extra map[string]any, key string) (map[string]any, bool) {
+	snapshot, ok := antigravityRawSnapshotMap(extra, key)
+	if !ok || snapshot["deprecated_model_ids"] != nil {
+		return nil, false
+	}
+	models, ok := snapshot["models"].(map[string]any)
+	return models, ok
+}
+
 func antigravityRuntimeMappingSignature(a *Account) uint64 {
 	if a == nil || a.Platform != PlatformAntigravity {
 		return 0
 	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(a.GetCredential(AntigravityModelRestrictionModeKey)))
-	_, liveSig := getAntigravityObservedLiveModels(a.ID)
+	_, liveSig := antigravityObservedLiveView(a.ID)
 	var buf [8]byte
 	for i := 0; i < 8; i++ {
 		buf[i] = byte(liveSig >> (8 * i))
@@ -326,8 +349,8 @@ func writeSnapshotSyncedAt(h hash.Hash64, value any) {
 	}
 }
 
-func bareGeminiModelFromThinkingVariant(modelID string) (string, bool) {
-	variant, ok := antigravity.SplitGeminiThinkingVariant(modelID)
+func bareAntigravityModelFromThinkingVariant(modelID string) (string, bool) {
+	variant, ok := antigravity.SplitThinkingVariant(modelID)
 	if !ok {
 		return "", false
 	}
@@ -353,7 +376,7 @@ func mergeAntigravityObservedModelsIntoMapping(base map[string]string, a *Accoun
 			needsCopy = true
 			break
 		}
-		if bare, ok := bareGeminiModelFromThinkingVariant(id); ok {
+		if bare, ok := bareAntigravityModelFromThinkingVariant(id); ok {
 			if _, exists := base[bare]; !exists {
 				needsCopy = true
 				break
@@ -391,11 +414,9 @@ func mergeAntigravityObservedModelsIntoMapping(base map[string]string, a *Accoun
 			merged[id] = id
 		}
 	}
-	// Register bare Gemini names (e.g. gemini-4-argon) for newly observed thinking
-	// variants (e.g. gemini-4-argon-high) so resolveGeminiThinkingVariantForLevel
-	// routes bare Gemini requests dynamically by thinking level.
+	// Expose bare names for observed Claude and Gemini thinking variants.
 	for _, id := range observed {
-		if bare, ok := bareGeminiModelFromThinkingVariant(id); ok {
+		if bare, ok := bareAntigravityModelFromThinkingVariant(id); ok {
 			if _, exists := merged[bare]; !exists && !mappingHasWildcardForModel(merged, bare) {
 				merged[bare] = bare
 			}

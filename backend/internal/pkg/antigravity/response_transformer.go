@@ -57,20 +57,17 @@ func parseGeminiResponse(data []byte) (*V1InternalResponse, error) {
 	if envelope.Response != nil {
 		responseData = envelope.Response
 	}
-	var fields struct {
-		Candidates    json.RawMessage `json:"candidates"`
-		UsageMetadata json.RawMessage `json:"usageMetadata"`
-		Error         json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(responseData, &fields); err != nil {
-		return nil, fmt.Errorf("parse gemini response body: %w", err)
-	}
-
 	resp := &V1InternalResponse{
 		ResponseID:   envelope.ResponseID,
 		ModelVersion: envelope.ModelVersion,
 	}
-	if err := json.Unmarshal(responseData, &resp.Response); err != nil {
+	// Decode the typed payload and any nested error together. Copying the
+	// candidates into RawMessages first used to parse every SSE frame twice.
+	fields := struct {
+		*GeminiResponse
+		Error json.RawMessage `json:"error"`
+	}{GeminiResponse: &resp.Response}
+	if err := json.Unmarshal(responseData, &fields); err != nil {
 		return nil, fmt.Errorf("parse gemini response body: %w", err)
 	}
 	// 错误帧中的合法用量仍需计费，但调用方不得把响应内容当作成功输出。

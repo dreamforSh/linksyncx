@@ -320,9 +320,9 @@ func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
 	if !strings.Contains(sentModel, "-") && perplexity.ModelsMatch(sentModel, responseModel) {
 		return true
 	}
-	// Antigravity 的 Gemini 思考档位变体（gemini-4-hydrogen-xhigh、gemini-4-hydrogen-tiered-high）
+	// Antigravity 的 Claude / Gemini 思考档位变体（gemini-4-hydrogen-xhigh、gemini-4-hydrogen-tiered-high）
 	// 在响应 modelVersion 里只报裸模型名；档位后缀不是模型差异。
-	if geminiThinkingVariantMatchesBase(sentModel, responseModel) {
+	if antigravityThinkingVariantMatchesBase(sentModel, responseModel) {
 		return true
 	}
 	// xAI reports the runtime build ID for these supported public aliases.
@@ -332,11 +332,11 @@ func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
 	return sentGrokModel != "" && sentGrokModel == canonicalGrokBuildRuntimeModel(responseModel)
 }
 
-func geminiThinkingVariantMatchesBase(sentModel, responseModel string) bool {
+func antigravityThinkingVariantMatchesBase(sentModel, responseModel string) bool {
 	responseModel = strings.TrimPrefix(strings.TrimSpace(responseModel), "models/")
 	current := sentModel
 	for range 3 {
-		variant, ok := antigravity.SplitGeminiThinkingVariant(current)
+		variant, ok := antigravity.SplitThinkingVariant(current)
 		if !ok {
 			return false
 		}

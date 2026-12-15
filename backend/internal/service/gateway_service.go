@@ -1030,6 +1030,13 @@ func NewGatewayService(
 
 // GenerateSessionHash 从预解析请求计算粘性会话 hash
 func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
+	return s.GenerateSessionHashForPlatform(parsed, "")
+}
+
+// GenerateSessionHashForPlatform preserves explicit session IDs on all routes.
+// Antigravity can reuse an upstream prompt only on the same account, so keep
+// the affinity key stable as messages and cache breakpoints are appended.
+func (s *GatewayService) GenerateSessionHashForPlatform(parsed *ParsedRequest, platform string) string {
 	if parsed == nil {
 		return ""
 	}
@@ -1059,6 +1066,12 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 			"hash", hash,
 		)
 		return hash
+	}
+
+	if platform == PlatformAntigravity {
+		if hash := s.antigravityPromptSessionHash(parsed); hash != "" {
+			return hash
+		}
 	}
 
 	// 3. 提取带 cache_control: {type: "ephemeral"} 的内容
@@ -1732,8 +1745,14 @@ func explicitModelMappingClaims(account Account, model string) bool {
 	if account.Credentials == nil || model == "" {
 		return false
 	}
-	mapped, ok := stringMappingFromRaw(account.Credentials["model_mapping"])[model]
-	return ok && strings.TrimSpace(mapped) != ""
+	mapping := stringMappingFromRaw(account.Credentials["model_mapping"])
+	if mapped, ok := mapping[model]; ok {
+		return strings.TrimSpace(mapped) != ""
+	}
+	// Composite ownership must see the same explicit aliases as scheduling.
+	// Never claim a model based on injected or built-in defaults.
+	return account.antigravityWhitelistEnabled() &&
+		(antigravityWhitelistAllowsBareAlias(mapping, model) || antigravityWhitelistAllowsTierAlias(mapping, model))
 }
 
 // GetCompositeRouteModels returns public IDs from enabled exact composite routes.

@@ -1666,10 +1666,10 @@ export default {
       expiresAtHint: '留空表示不过期',
       expiresAtTimezoneHint: '输入按浏览器本地时区（{timezone}）解释。',
       higherPriorityFirst: '数值越小优先级越高',
-      mixedScheduling: '在 /v1/messages 中使用',
-      mixedSchedulingHint: '启用后可参与 Anthropic/Gemini 分组的调度',
+      mixedScheduling: '参与 Anthropic / Gemini 混合调度',
+      mixedSchedulingHint: '允许其他平台的分组选用此反重力账号',
       mixedSchedulingTooltip:
-        '！！注意！！ Antigravity Claude 和 Anthropic Claude 无法在同个上下文中使用，如果你同时有 Anthropic 账号和 Antigravity 账号，开启此选项会导致经常 400 报错。开启后，请用分组功能做好 Antigravity 账号和 Anthropic 账号的隔离。一定要弄明白再开启！！',
+        '此开关仅控制账号能否参与 Anthropic 和 Gemini 分组调度。反重力分组按映射后的模型选择出口，Gemini 使用 /v1beta/models，Claude 使用 /v1/messages。请将反重力 Claude 与 Anthropic Claude 分组隔离，避免同一对话切换上游时因思考签名不兼容出现 400 错误。',
       aiCreditsBalance: 'AI Credits',
       allowOverages: '允许超量请求 (AI Credits)',
       allowOveragesTooltip:
@@ -2164,7 +2164,7 @@ export default {
       thinkingLevelHigh: 'High（高）',
       thinkingLevelXHigh: 'XHigh（超高）',
       thinkingLevelNone: '关闭思考',
-      thinkingLevelHint: 'Gemini 4 / 思考变体模型会将思考深度与模型 ID 拆分适配。',
+      thinkingLevelHint: '反重力支持为 Gemini 3、Gemini 4 和 Claude 5.5 Opus、Sonnet 单独选择思考深度。',
       startTest: '开始测试',
       retry: '重试',
       copyOutput: '复制输出',

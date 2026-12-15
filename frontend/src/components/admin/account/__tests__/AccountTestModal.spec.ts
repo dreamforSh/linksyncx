@@ -221,6 +221,31 @@ describe('AccountTestModal', () => {
     })
   })
 
+  it('Antigravity Claude 5.5 supports effort on bare model IDs and keeps pinned variants fixed', async () => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5' },
+      { id: 'claude-sonnet-5-5-high', display_name: 'Claude Sonnet 5.5 (High)' }
+    ])
+    global.fetch = vi.fn().mockResolvedValue(
+      createStreamResponse(['data: {"type":"test_complete","success":true}\n'])
+    ) as any
+    const wrapper = mountModal({ id: 76, name: 'Antigravity', platform: 'antigravity', type: 'oauth', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectedModelId = 'claude-sonnet-5-5'
+    expect(vm.supportsThinkingLevelSelect).toBe(true)
+    expect(vm.thinkingLevelOptions.map((item: { value: string }) => item.value)).toEqual(['', 'low', 'medium', 'high'])
+    vm.selectedThinkingLevel = 'medium'
+    await vm.startTest()
+    await flushPromises()
+    expect(JSON.parse((global.fetch as any).mock.calls[0][1].body)).toMatchObject({
+      model_id: 'claude-sonnet-5-5', thinking_level: 'medium'
+    })
+    vm.selectedModelId = 'claude-sonnet-5-5-high'
+    expect(vm.supportsThinkingLevelSelect).toBe(false)
+  })
+
   it('Antigravity Gemini 4 优先展示且支持独立思考深度与思考内容拆分展示', async () => {
     getAvailableModels.mockResolvedValue([
       { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash' },

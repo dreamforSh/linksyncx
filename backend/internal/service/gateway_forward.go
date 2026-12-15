@@ -139,6 +139,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			if resolved, ok := ResolveBedrockModelID(account, validationModel); ok {
 				validationModel = resolved
 			}
+		} else if account.Platform == PlatformAntigravity && account.Type == AccountTypeAPIKey {
+			validationModel, err = antigravityClaudeRelayModel(account, parsed.Model, &parsed.OutputEffort, antigravityThinkingFromParsed(parsed))
+			if err != nil {
+				return nil, err
+			}
 		} else if account.Type == AccountTypeAPIKey {
 			validationModel = account.GetMappedModel(validationModel)
 		}
@@ -158,6 +163,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// partial-stream results all use the same billing and usage-log path.
 	defer func() {
 		if result != nil {
+			if account.Platform == PlatformAntigravity {
+				result.ReasoningEffort = antigravityClaudeTierEffort(result.UpstreamModel, result.ReasoningEffort)
+			}
 			if tier := anthropicSpeedServiceTier(account, parsed.Speed, anthropicSpeedModel(parsed, result)); tier != nil {
 				result.ServiceTier = tier
 			}
@@ -174,7 +182,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		passthroughBody := parsed.Body.Bytes()
 		passthroughModel := parsed.Model
 		if passthroughModel != "" {
-			if mappedModel := account.GetMappedModel(passthroughModel); mappedModel != passthroughModel {
+			if mappedModel := validationModel; mappedModel != passthroughModel {
 				passthroughBody = s.replaceModelInBody(passthroughBody, mappedModel)
 				logger.LegacyPrintf("service.gateway", "Passthrough model mapping: %s -> %s (account: %s)", parsed.Model, mappedModel, account.Name)
 				passthroughModel = mappedModel
@@ -350,7 +358,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	mappedModel := reqModel
 	mappingSource := ""
 	if account.Type == AccountTypeAPIKey {
-		mappedModel = account.GetMappedModel(reqModel)
+		mappedModel = validationModel
 		if mappedModel != reqModel {
 			mappingSource = "account"
 		}

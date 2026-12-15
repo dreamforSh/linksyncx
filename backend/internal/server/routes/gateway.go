@@ -546,8 +546,8 @@ func RegisterGatewayRoutes(
 	{
 		antigravityV1.POST("/messages", h.Gateway.Messages)
 		antigravityV1.POST("/messages/count_tokens", h.Gateway.CountTokens)
-		// OpenAI 兼容入口：只调度 Antigravity 账号，经 v1internal 原生协议转发，
-		// 裸模型名 + reasoning_effort 会解析到上游真实的思考档位变体。
+		// 两个 OpenAI 兼容入口按映射和思考档位解析后的模型选择出口。
+		// 中转使用 Gemini 或 Claude 端点，OAuth 账号通过 v1internal 传输。
 		antigravityV1.POST("/chat/completions", h.Gateway.ChatCompletions)
 		antigravityV1.POST("/responses", h.Gateway.Responses)
 		antigravityV1.GET("/models", h.Gateway.AntigravityModels)

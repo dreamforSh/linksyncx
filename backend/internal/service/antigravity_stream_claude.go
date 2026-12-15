@@ -89,7 +89,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 				return fail(err, "invalid upstream stream response")
 			}
 			if len(data) > 0 {
-				if firstTokenMs == nil {
+				if firstTokenMs == nil && processor.HasContent() {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}

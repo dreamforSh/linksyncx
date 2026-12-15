@@ -2,9 +2,11 @@ package service
 
 import (
 	"bytes"
+	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/tidwall/gjson"
 )
@@ -123,7 +125,11 @@ func resolveGeminiThinkingIntent(
 	outputConfig *antigravity.ClaudeOutputConfig,
 	requestedModel string,
 ) geminiThinkingIntent {
-	variant, hasVariant := antigravity.SplitGeminiThinkingVariant(requestedModel)
+	variant, hasVariant := antigravity.SplitThinkingVariant(requestedModel)
+
+	if thinking != nil && strings.EqualFold(strings.TrimSpace(thinking.Type), "disabled") {
+		return geminiThinkingIntent{Level: "minimal", Tier: "minimal", Disabled: true, Explicit: true}
+	}
 
 	if effort != nil && strings.TrimSpace(*effort) != "" {
 		if intent, ok := geminiThinkingIntentFromEffort(*effort); ok {
@@ -139,8 +145,6 @@ func resolveGeminiThinkingIntent(
 
 	if thinking != nil {
 		switch strings.ToLower(strings.TrimSpace(thinking.Type)) {
-		case "disabled":
-			return geminiThinkingIntent{Level: "minimal", Tier: "minimal", Disabled: true, Explicit: true}
 		case "enabled", "adaptive":
 			if thinking.BudgetTokens > 0 {
 				b := thinking.BudgetTokens
@@ -153,14 +157,14 @@ func resolveGeminiThinkingIntent(
 				}
 			}
 			level, tier := "high", "high"
-			if hasVariant && variant.ThinkingLevel != "" {
+			if hasVariant && variant.Effort != "tiered" {
 				level, tier = variant.ThinkingLevel, variant.Effort
 			}
 			return geminiThinkingIntent{Level: level, Tier: tier, Explicit: true}
 		}
 	}
 
-	if hasVariant && variant.ThinkingLevel != "" {
+	if hasVariant && variant.Effort != "tiered" {
 		return geminiThinkingIntent{
 			Level:           variant.ThinkingLevel,
 			Tier:            variant.Effort,
@@ -184,6 +188,16 @@ func geminiThinkingIntentFromEffort(raw string) (geminiThinkingIntent, bool) {
 	}
 	level, _, _ := antigravity.NormalizeGeminiThinkingLevel(tier)
 	return geminiThinkingIntent{Level: level, Tier: tier, Explicit: true}, true
+}
+
+func accountHasAntigravityMapping(account *Account) bool {
+	switch m := account.Credentials["model_mapping"].(type) {
+	case map[string]any:
+		return len(m) > 0
+	case map[string]string:
+		return len(m) > 0
+	}
+	return false
 }
 
 // accountRawModelMappingHasKey 判断 key 是否由用户写在账号 credentials.model_mapping 里
@@ -219,9 +233,14 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	}
 	model := strings.TrimSpace(strings.TrimPrefix(requestedModel, "models/"))
 	if !strings.HasPrefix(strings.ToLower(model), "gemini-") {
-		return "", false
+		return resolveClaudeThinkingVariant(account, model, preferred)
 	}
 	raw := rawAntigravityModelMapping(account)
+	// A Gemini-looking alias can select a Claude family. Resolve that
+	// family's tier before inspecting the Gemini catalog or suffixes.
+	if target, ok := resolveRequestedModelInMapping(raw, model); ok && antigravity.IsClaudeThinkingTierBase(target) {
+		return resolveClaudeThinkingVariant(account, model, preferred)
+	}
 	strictWhitelist := account.antigravityWhitelistEnabled() && len(raw) > 0
 	observed, _ := account.AntigravityObservedModelIDs()
 
@@ -230,11 +249,31 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	// （例如上游仅返回 gemini-4-argon-high）时，自动路由到真实存在的上游变体，
 	// 思考档位则由调用方通过 generationConfig.thinkingConfig.thinkingLevel 独立适配。
 	if variant, hasSuffix := antigravity.SplitGeminiThinkingVariant(model); hasSuffix {
-		if len(observed) == 0 || slices.Contains(observed, model) {
-			return "", false
+		if strictWhitelist && !antigravityWhitelistAllowsTierAlias(raw, model) {
+			if mapped, matched := resolveRequestedModelInMapping(raw, model); matched {
+				// A listed tier cannot silently escalate to a different, unlisted one.
+				if mapped != model || len(observed) == 0 || slices.Contains(observed, model) {
+					return "", false
+				}
+				if variant.Effort == "tiered" {
+					// -tiered is itself a family. Its child tiers are allowed.
+					return findObservedGeminiVariant(observed, model, preferred)
+				}
+				return "", true
+			}
+			// 白名单只列了档位变体（含 -tiered 族的 -tiered-high/-tiered-xhigh）：
+			// 仅在该系列的白名单中挑一个上游真实存在的变体。
+			pref := strings.TrimSpace(preferred)
+			if pref == "" {
+				pref = variant.Effort
+			}
+			if resolved, ok := whitelistedAntigravityTierVariant(raw, observed, model, pref); ok {
+				return resolved, true
+			}
+			// A tier-only whitelist permits the bare name, not other explicit tiers.
+			return "", true
 		}
-		if strictWhitelist && !mappingSupportsRequestedModel(raw, model) &&
-			!antigravityWhitelistAllowsGeminiTierAlias(raw, model) {
+		if len(observed) == 0 || slices.Contains(observed, model) {
 			return "", false
 		}
 		if mapped, matched := resolveRequestedModelInMapping(raw, model); matched && strings.TrimSpace(mapped) != model {
@@ -283,7 +322,11 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	}
 
 	if strictWhitelist {
-		return "", false
+		// 白名单只列了带档位的变体（同步过旧目录或手工添加）时，裸模型名按档位
+		// 挑一个白名单内、且上游真实存在的变体，而不是直接判定为不支持。
+		resolved, ok := whitelistedAntigravityTierVariant(raw, observed, model, preferred)
+		// If no allowed tier exists upstream, do not retry the unlisted bare ID.
+		return resolved, ok || antigravityWhitelistAllowsBareAlias(raw, model)
 	}
 
 	order := geminiThinkingVariantOrder(preferred)
@@ -319,6 +362,84 @@ func resolveGeminiThinkingVariantForLevel(account *Account, requestedModel strin
 	return "", false
 }
 
+// Claude 5.5 selects effort entirely by model ID. The built-in bare → high
+// mapping is a default, whereas an operator's explicit remap is authoritative.
+func resolveClaudeThinkingVariant(account *Account, model, preferred string) (string, bool) {
+	if account == nil || account.Platform != PlatformAntigravity {
+		return "", false
+	}
+	raw := rawAntigravityModelMapping(account)
+	base := model
+	alias := false
+	if target, matched := resolveRequestedModelInMapping(raw, model); matched && target != model {
+		if !antigravity.IsClaudeThinkingTierBase(target) {
+			return target, true
+		}
+		// An explicit alias to a bare family still accepts a per-request effort.
+		base, alias = target, true
+	}
+	variant, suffixed := antigravity.SplitThinkingVariant(model)
+	if suffixed && !alias {
+		base, preferred = variant.BaseModel, variant.Effort
+	}
+	if !antigravity.IsClaudeThinkingTierBase(base) {
+		return "", false
+	}
+	observed, _ := account.AntigravityObservedModelIDs()
+	if !alias && account.antigravityWhitelistEnabled() && len(raw) != 0 && !mappingSupportsRequestedModel(raw, base) {
+		if suffixed && !mappingSupportsRequestedModel(raw, model) {
+			return "", true
+		}
+		target, _ := whitelistedAntigravityTierVariant(raw, observed, base, preferred)
+		if suffixed && target != model {
+			return "", true
+		}
+		return target, true
+	}
+	if target, ok := findObservedGeminiVariant(observed, base, preferred); ok {
+		return target, true
+	}
+	for _, suffix := range geminiThinkingVariantOrder(preferred) {
+		candidate := base + "-" + suffix
+		if mapped, ok := raw[candidate]; ok && !alias {
+			return mapped, true
+		}
+		if target, ok := domain.DefaultAntigravityModelMapping[candidate]; ok {
+			return target, true
+		}
+	}
+	return "", false
+}
+
+// API key and upstream Claude relays use the same tier resolution as OAuth.
+// Leave non-tiered models on their existing mapping path.
+func antigravityClaudeRelayModel(account *Account, model string, effort *string, thinking *antigravity.ThinkingConfig) (string, error) {
+	intent := resolveGeminiThinkingIntent(effort, thinking, nil, model)
+	resolved, ok := resolveClaudeThinkingVariant(account, model, intent.Tier)
+	if !ok {
+		resolved = account.GetMappedModel(model)
+	}
+	if resolved == "" || isAntigravityGeminiModel(resolved) {
+		return "", &UpstreamFailoverError{StatusCode: http.StatusServiceUnavailable, Reason: "antigravity_claude_model_unavailable"}
+	}
+	return resolved, nil
+}
+
+func antigravityThinkingFromParsed(parsed *ParsedRequest) *antigravity.ThinkingConfig {
+	tc := newJSONBodyView(parsed.Body.Bytes(), parsed.bodyIndex).get("thinking")
+	if !tc.IsObject() {
+		return nil
+	}
+	return &antigravity.ThinkingConfig{Type: tc.Get("type").String(), BudgetTokens: int(tc.Get("budget_tokens").Int())}
+}
+
+func antigravityClaudeTierEffort(mappedModel string, fallback *string) *string {
+	if v, ok := antigravity.SplitThinkingVariant(mappedModel); ok && antigravity.IsClaudeThinkingTierBase(v.BaseModel) {
+		return &v.Effort
+	}
+	return fallback
+}
+
 func findObservedGeminiVariant(observed []string, baseModel string, preferred string) (string, bool) {
 	if len(observed) == 0 || strings.TrimSpace(baseModel) == "" {
 		return "", false
@@ -348,7 +469,27 @@ func applyAntigravityGeminiThinkingConfigToMap(
 	intent geminiThinkingIntent,
 	onlyIfRedirected bool,
 ) {
-	if reqMap == nil || !isAntigravityGeminiModel(mappedModel) {
+	if reqMap == nil {
+		return
+	}
+	if onlyIfRedirected && antigravityClaudeTierEffort(mappedModel, nil) != nil {
+		// Claude consumes the selected tier through its model ID. Preserve
+		// budget and includeThoughts, but do not leak Gemini-only levels.
+		for _, genKey := range []string{"generationConfig", "generation_config"} {
+			gen, _ := reqMap[genKey].(map[string]any)
+			for _, tcKey := range []string{"thinkingConfig", "thinking_config"} {
+				if tc, ok := gen[tcKey].(map[string]any); ok {
+					delete(tc, "thinkingLevel")
+					delete(tc, "thinking_level")
+					if len(tc) == 0 {
+						delete(gen, tcKey)
+					}
+				}
+			}
+		}
+		return
+	}
+	if !isAntigravityGeminiModel(mappedModel) {
 		return
 	}
 	if onlyIfRedirected {

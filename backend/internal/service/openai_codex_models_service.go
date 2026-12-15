@@ -852,7 +852,7 @@ func configuredCodexGeminiReasoningLevels() []configuredCodexReasoningLevel {
 }
 
 // geminiVariantCodexReasoningLevels 根据同一清单里实际存在的思考变体
-// （如 gemini-4-neon-low/-medium/-high/-xhigh）推导裸 Gemini 模型可选的推理档位，
+// （如 gemini-4-neon-low/-medium/-high/-xhigh）推导反重力裸模型可选的推理档位，
 // 让 Codex 等 OpenAI 客户端用"裸模型 + reasoning effort"表达原本写在模型名里的档位。
 // 清单里没有任何变体时返回 ok=false，调用方保留静态默认档位。
 func geminiVariantCodexReasoningLevels(modelID string, available map[string]struct{}) ([]configuredCodexReasoningLevel, string, bool) {
@@ -860,7 +860,7 @@ func geminiVariantCodexReasoningLevels(modelID string, available map[string]stru
 	// 注意不能按"名字带档位后缀"直接排除：gemini-4-hydrogen-tiered 既带 -tiered 后缀，
 	// 又是 -tiered-high / -tiered-xhigh 的族名。真正的叶子变体（gemini-4-neon-xhigh）
 	// 在清单里找不到子变体，自然返回 ok=false。
-	if !isGeminiCodexModel(bare) || len(available) == 0 {
+	if (!isGeminiCodexModel(bare) && !antigravity.IsClaudeThinkingTierBase(bare)) || len(available) == 0 {
 		return nil, "", false
 	}
 	levels := make([]configuredCodexReasoningLevel, 0, 6)
@@ -888,7 +888,7 @@ func geminiVariantCodexReasoningLevels(modelID string, available map[string]stru
 	return levels, defaultLevel, true
 }
 
-func applyGeminiVariantCodexReasoningLevels(descriptor *configuredCodexModelDescriptor, modelID string, available map[string]struct{}) {
+func applyAntigravityVariantCodexReasoningLevels(descriptor *configuredCodexModelDescriptor, modelID string, available map[string]struct{}) {
 	if descriptor == nil {
 		return
 	}
@@ -1121,7 +1121,7 @@ func buildCodexModelsManifest(
 		seen[modelID] = struct{}{}
 		descriptor := newConfiguredCodexModelDescriptor(metadataModelID)
 		descriptor.Slug = modelID
-		applyGeminiVariantCodexReasoningLevels(&descriptor, metadataModelID, available)
+		applyAntigravityVariantCodexReasoningLevels(&descriptor, metadataModelID, available)
 		descriptor.SupportsSearchTool = searchToolModels[modelID]
 		if metadata, ok := modelMetadata[modelID]; ok {
 			applyUpstreamModelMetadataToCodexDescriptor(&descriptor, metadata)

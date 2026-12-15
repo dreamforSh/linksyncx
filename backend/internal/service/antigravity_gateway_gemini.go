@@ -465,7 +465,7 @@ handleSuccess:
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        stream,
-		ReasoningEffort:               extractGeminiReasoningEffortFromBody(body),
+		ReasoningEffort:               antigravityClaudeTierEffort(forwardedModel, extractGeminiReasoningEffortFromBody(body)),
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		ClientDisconnect:              clientDisconnect,

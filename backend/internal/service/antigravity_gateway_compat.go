@@ -22,6 +22,7 @@ type antigravityCompatProtocol uint8
 const (
 	antigravityCompatChatCompletions antigravityCompatProtocol = iota
 	antigravityCompatResponses
+	antigravityCompatMessages
 )
 
 const (
@@ -42,6 +43,9 @@ type antigravityCompatRequest struct {
 	includeUsage    bool
 	startTime       time.Time
 	reasoningEffort *string
+	thinking        *antigravity.ThinkingConfig
+	outputConfig    *antigravity.ClaudeOutputConfig
+	metadata        json.RawMessage
 }
 
 type antigravityCompatUpstreamCall struct {
@@ -53,7 +57,7 @@ type antigravityCompatUpstreamCall struct {
 	geminiBody   []byte
 }
 
-// ForwardAsChatCompletions 使用 Antigravity 原生 OAuth 账号转发 Chat Completions 请求。
+// ForwardAsChatCompletions 使用 Antigravity OAuth 或 Gemini 中转账号转发请求。
 func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	ctx context.Context,
 	c *gin.Context,
@@ -61,7 +65,7 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
-	if err := s.validateAntigravityCompatAccount(c, account); err != nil {
+	if err := s.validateAntigravityCompatAccount(ctx, c, account, body); err != nil {
 		return nil, err
 	}
 
@@ -90,6 +94,9 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 
 	return s.forwardAntigravityCompat(ctx, c, account, antigravityCompatRequest{
 		protocol:        antigravityCompatChatCompletions,
+		thinking:        (*antigravity.ThinkingConfig)(claudeRequest.Thinking),
+		outputConfig:    (*antigravity.ClaudeOutputConfig)(claudeRequest.OutputConfig),
+		metadata:        claudeRequest.Metadata,
 		originalBody:    body,
 		claudeBody:      claudeBody,
 		originalModel:   request.Model,
@@ -100,7 +107,7 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	})
 }
 
-// ForwardAsResponses 使用 Antigravity 原生 OAuth 账号转发 Responses 请求。
+// ForwardAsResponses 使用 Antigravity OAuth 或 Gemini 中转账号转发请求。
 func (s *AntigravityGatewayService) ForwardAsResponses(
 	ctx context.Context,
 	c *gin.Context,
@@ -108,7 +115,7 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
-	if err := s.validateAntigravityCompatAccount(c, account); err != nil {
+	if err := s.validateAntigravityCompatAccount(ctx, c, account, body); err != nil {
 		return nil, err
 	}
 
@@ -132,6 +139,9 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 
 	return s.forwardAntigravityCompat(ctx, c, account, antigravityCompatRequest{
 		protocol:        antigravityCompatResponses,
+		thinking:        (*antigravity.ThinkingConfig)(claudeRequest.Thinking),
+		outputConfig:    (*antigravity.ClaudeOutputConfig)(claudeRequest.OutputConfig),
+		metadata:        claudeRequest.Metadata,
 		originalBody:    body,
 		claudeBody:      claudeBody,
 		originalModel:   request.Model,
@@ -141,7 +151,11 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	})
 }
 
-func (s *AntigravityGatewayService) validateAntigravityCompatAccount(c *gin.Context, account *Account) error {
+func (s *AntigravityGatewayService) validateAntigravityCompatAccount(ctx context.Context, c *gin.Context, account *Account, body []byte) error {
+	if account != nil && account.Type != AccountTypeOAuth && strings.TrimSpace(account.GetCredential("base_url")) != "" &&
+		isAntigravityGeminiRelay(ctx, account, gjson.GetBytes(body, "model").String()) {
+		return nil
+	}
 	if account != nil && account.Platform == PlatformAntigravity && account.Type == AccountTypeOAuth {
 		return nil
 	}
@@ -225,8 +239,11 @@ func (s *AntigravityGatewayService) forwardAntigravityCompatOnce(
 	account *Account,
 	request antigravityCompatRequest,
 ) (*ForwardResult, error) {
-	ctx = withAntigravityDevice(ctx, account)
 	beginUpstreamResponseModelObservation(c)
+	if account.Type != AccountTypeOAuth {
+		return s.forwardGeminiRelay(ctx, c, account, request)
+	}
+	ctx = withAntigravityDevice(ctx, account)
 	call, err := s.prepareAntigravityCompatCall(ctx, c, account, request)
 	if err != nil {
 		return nil, err
@@ -265,15 +282,10 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	account *Account,
 	request antigravityCompatRequest,
 ) (*antigravityCompatUpstreamCall, error) {
-	var claudeRequest antigravity.ClaudeRequest
-	if json.Unmarshal(request.claudeBody, &claudeRequest) != nil {
-		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request body")
-	}
-
 	thinkingIntent := resolveGeminiThinkingIntent(
 		request.reasoningEffort,
-		claudeRequest.Thinking,
-		claudeRequest.OutputConfig,
+		request.thinking,
+		request.outputConfig,
 		request.originalModel,
 	)
 	mappedModel := s.getMappedModelForThinkingLevel(
@@ -286,9 +298,19 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		message := fmt.Sprintf("model %s not in whitelist", request.originalModel)
 		return nil, s.writeAntigravityCompatError(c, http.StatusForbidden, "permission_error", message)
 	}
-	thinkingEnabled := claudeRequest.Thinking != nil &&
-		(claudeRequest.Thinking.Type == "enabled" || claudeRequest.Thinking.Type == "adaptive")
+	thinkingEnabled := request.thinking != nil &&
+		(request.thinking.Type == "enabled" || request.thinking.Type == "adaptive")
 	mappedModel = applyThinkingModelSuffix(mappedModel, thinkingEnabled)
+	// The Gemini converter reads the message body itself. Only the Claude
+	// transformer needs a second typed copy of the conversation.
+	claudeRequest := antigravity.ClaudeRequest{Stream: request.clientStream}
+	if isAntigravityGeminiModel(mappedModel) {
+		if len(request.metadata) > 0 && json.Unmarshal(request.metadata, &claudeRequest.Metadata) != nil {
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid metadata")
+		}
+	} else if json.Unmarshal(request.claudeBody, &claudeRequest) != nil {
+		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request body")
+	}
 	if geminiImageGenerationDenied(c, nil, request.originalModel, mappedModel) {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
 	}
@@ -320,6 +342,7 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	}
 
 	request.reasoningEffort = ApplyThinkingEnabledFallback(request.reasoningEffort, request.originalBody, mappedModel)
+	request.reasoningEffort = antigravityClaudeTierEffort(mappedModel, request.reasoningEffort)
 	proxyURL, err := antigravityCompatProxyURL(account)
 	if err != nil {
 		return nil, antigravityProxyUnavailableFailover(c, account, err, gatewayTransportFailoverBody)
@@ -380,34 +403,40 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBodyForAccountWi
 	mappedModel string,
 	thinkingIntent geminiThinkingIntent,
 ) ([]byte, error) {
-	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		body, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
+	if isAntigravityGeminiModel(mappedModel) {
+		reqMap, err := s.buildGeminiCompatPayload(claudeBody, originalModel, mappedModel, thinkingIntent, claudeRequest != nil && claudeRequest.Stream)
 		if err != nil {
 			return nil, err
 		}
-		// 流式请求默认要求上游返回思考摘要；运维可用 gateway.antigravity_gemini_omit_include_thoughts
-		// 交给上游自行决定。显式思考意图 / Gemini 4 的档位适配随后由 applyAntigravityGeminiThinkingConfigToMap 覆盖。
-		omitIncludeThoughts := s.settingService != nil && s.settingService.cfg != nil && s.settingService.cfg.Gateway.AntigravityGeminiOmitIncludeThoughts
-		includeThoughts := claudeRequest != nil && claudeRequest.Stream && !omitIncludeThoughts
-		body = applyGeminiCompatThinkingConfig(body, claudeBody, mappedModel, includeThoughts)
 		rawSessionHint := extractDownstreamSessionHint(c)
 		if claudeRequest != nil && claudeRequest.Metadata != nil && strings.TrimSpace(claudeRequest.Metadata.UserID) != "" {
 			rawSessionHint = claudeRequest.Metadata.UserID
 		}
-		reqMap, err := prepareGeminiRequestPayload(body, account, rawSessionHint, true)
-		if err != nil {
-			return nil, err
-		}
-		applyAntigravityGeminiThinkingConfigToMap(reqMap, originalModel, mappedModel, thinkingIntent, false)
-		if omitIncludeThoughts {
-			removeGeminiIncludeThoughtsFromMap(reqMap)
-		}
+		prepareGeminiRequestMap(reqMap, account, rawSessionHint, true)
 		return marshalWrappedV1InternalRequest(projectID, mappedModel, account.AntigravityClientProfile(), reqMap)
 	}
 
 	options := s.getClaudeTransformOptionsForAccount(ctx, c, account)
 	options.EnableIdentityPatch = true
 	return antigravity.TransformClaudeToGeminiWithOptions(claudeRequest, projectID, mappedModel, options)
+}
+
+// Keep the converted prompt in memory through tool and thinking adaptation.
+// Encoding then reparsing the full conversation here costs a round trip per turn.
+func (s *AntigravityGatewayService) buildGeminiCompatPayload(body []byte, originalModel, mappedModel string, intent geminiThinkingIntent, stream bool) (map[string]any, error) {
+	payload, err := convertClaudeMessagesToGeminiMap(body, mappedModel)
+	if err != nil {
+		return nil, err
+	}
+	if intent.Explicit || intent.FromModelSuffix || antigravity.IsGemini4Model(mappedModel) {
+		applyAntigravityGeminiThinkingConfigToMap(payload, originalModel, mappedModel, intent, false)
+	} else if stream && geminiThinkingParamForModel(mappedModel) != geminiThinkingParamNone {
+		setGeminiThinkingConfigOnMap(payload, map[string]any{"includeThoughts": true})
+	}
+	if cfg := s.gatewayConfig(); cfg != nil && cfg.Gateway.AntigravityGeminiOmitIncludeThoughts {
+		removeGeminiIncludeThoughtsFromMap(payload)
+	}
+	return payload, nil
 }
 
 // antigravityCompatProxyURL fail-closed：分配了代理但不可用时返回错误，绝不回退直连。
@@ -475,6 +504,12 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatSuccess(
 	call *antigravityCompatUpstreamCall,
 	resp *http.Response,
 ) (*antigravityStreamResult, error) {
+	if call.request.protocol == antigravityCompatMessages {
+		if call.request.clientStream {
+			return s.handleClaudeStreamingResponse(c, resp, call.request.startTime, call.request.originalModel)
+		}
+		return s.handleClaudeStreamToNonStreaming(c, resp, call.request.startTime, call.request.originalModel)
+	}
 	if call.request.clientStream {
 		if call.request.protocol == antigravityCompatChatCompletions {
 			return s.handleChatCompletionsStreamingFromAntigravity(
@@ -529,7 +564,7 @@ func (s *AntigravityGatewayService) handleAntigravityCompatHTTPError(
 			Message:            message,
 			Detail:             s.getUpstreamErrorDetail(body),
 		}
-		if resp.StatusCode == http.StatusUnauthorized {
+		if resp.StatusCode == http.StatusUnauthorized && account.Type == AccountTypeOAuth {
 			event.Stage = string(GatewayFailureStageAccountAuth)
 			event.Scope = string(GatewayFailureScopeAccount)
 			event.Reason = string(AntigravityCredentialRejectedReason)
@@ -542,6 +577,9 @@ func (s *AntigravityGatewayService) handleAntigravityCompatHTTPError(
 			ResponseBody:    body,
 			ResponseHeaders: resp.Header.Clone(),
 		}
+	}
+	if call.request.protocol == antigravityCompatMessages {
+		return s.writeMappedClaudeError(c, account, resp.StatusCode, resp.Header.Get("x-request-id"), body)
 	}
 	return s.writeMappedAntigravityCompatError(c, account, resp.StatusCode, resp.Header.Get("x-request-id"), body)
 }

@@ -35,6 +35,25 @@ func (u *antigravityHandlerModelsUpstream) DoWithTLS(req *http.Request, proxyURL
 	return u.Do(req, proxyURL, accountID, accountConcurrency)
 }
 
+func TestAntigravityClaudeModelListTiers(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	writeAntigravityModelsList(c, antigravityClaudeModelsFromIDs([]string{
+		"claude-opus-5-5", "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-sonnet-5-5", "claude-opus-4-6-thinking",
+	}))
+	var payload struct {
+		Data []antigravityModelListItem `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Len(t, payload.Data, 5)
+	require.Equal(t, "medium", payload.Data[0].ReasoningEffort)
+	require.Len(t, payload.Data[0].ReasoningEfforts, 2)
+	require.False(t, payload.Data[1].SupportsReasoningEffort)
+	require.Len(t, payload.Data[3].ReasoningEfforts, 3)
+	require.False(t, payload.Data[4].SupportsReasoningEffort)
+}
+
 func TestGatewayAntigravityModels_SyncsLiveUpstreamAndSupportsSingleModelRetrieve(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

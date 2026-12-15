@@ -360,30 +360,14 @@ func mapAntigravityModel(account *Account, requestedModel string) string {
 	}
 	requestedModel = strings.TrimPrefix(requestedModel, "models/")
 
-	// 获取映射表（未配置时自动使用 DefaultAntigravityModelMapping）
-	mapping := account.GetModelMapping()
-	if len(mapping) == 0 {
-		return "" // 无映射配置（非 Antigravity 平台）
-	}
-
-	// 通过映射表查询（支持精确匹配 + 通配符）
-	mapped := account.GetMappedModel(requestedModel)
-
-	// 判断是否映射成功（mapped != requestedModel 说明找到了映射规则）
-	if mapped != requestedModel {
+	// ResolveMappedModel distinguishes a configured identity from a miss in
+	// one lookup. Avoid computing the catalog signature again for every match.
+	if mapped, matched := account.ResolveMappedModel(requestedModel); matched {
 		return mapped
 	}
-
-	// 如果 mapped == requestedModel，检查是否在映射表中配置（精确或通配符）
-	// 这区分两种情况：
-	// 1. 映射表中有 "model-a": "model-a"（显式透传）→ 返回 model-a
-	// 2. 通配符匹配 "claude-*": "claude-sonnet-4-5" 恰好目标等于请求名 → 返回 model-a
-	// 3. 映射表中没有 model-a 的配置 → 返回空（不支持）
-	if account.IsModelSupported(requestedModel) {
+	if account.antigravityWhitelistEnabled() && account.IsModelSupported(requestedModel) {
 		return requestedModel
 	}
-
-	// 未在映射表中配置的模型，返回空字符串（不支持）
 	return ""
 }
 
@@ -393,12 +377,18 @@ func (s *AntigravityGatewayService) getMappedModel(account *Account, requestedMo
 	return s.getMappedModelForThinkingLevel(account, requestedModel, "")
 }
 
-// getMappedModelForThinkingLevel 在常规映射之前先把裸 Gemini 模型名
+// getMappedModelForThinkingLevel 在常规映射之前先把裸 Claude / Gemini 模型名
 // （gemini-3.x-flash）解析到上游目录里真实存在的 -low/-medium/-high/-tiered 变体。
 // Antigravity 目录只登记带后缀的变体，裸名直接转发会被上游以
 // 404 "Requested entity was not found." 拒绝，因此所有转发入口都必须经过这一步。
 // thinkingLevel 为空时按 high 兜底；调用方可按自身协议传入推导出的档位。
 func (s *AntigravityGatewayService) getMappedModelForThinkingLevel(account *Account, requestedModel string, thinkingLevel string) string {
+	return mapAntigravityModelForTier(account, requestedModel, thinkingLevel)
+}
+
+// Resolve the default tier as well as explicit effort before classifying a
+// model. The route, cooldown and outbound request must agree on the same ID.
+func mapAntigravityModelForTier(account *Account, requestedModel, thinkingLevel string) string {
 	if mapped, ok := resolveGeminiThinkingVariantForLevel(account, requestedModel, thinkingLevel); ok {
 		return mapped
 	}
@@ -1081,6 +1071,11 @@ func prepareGeminiRequestPayload(body []byte, account *Account, clientSessionHin
 	if request == nil {
 		request = make(map[string]any)
 	}
+	prepareGeminiRequestMap(request, account, clientSessionHint, ensureFuncThoughtSig)
+	return request, nil
+}
+
+func prepareGeminiRequestMap(request map[string]any, account *Account, clientSessionHint string, ensureFuncThoughtSig bool) {
 	if ensureFuncThoughtSig {
 		ensureGeminiFunctionCallThoughtSignaturesInMap(request)
 	}
@@ -1088,7 +1083,6 @@ func prepareGeminiRequestPayload(body []byte, account *Account, clientSessionHin
 	cleanGeminiRequestMap(request)
 	enableMixedGeminiToolsInMap(request)
 	ensureGeminiRequestSessionID(request, account, clientSessionHint)
-	return request, nil
 }
 
 func marshalWrappedV1InternalRequest(projectID, model, clientProfile string, request any) ([]byte, error) {

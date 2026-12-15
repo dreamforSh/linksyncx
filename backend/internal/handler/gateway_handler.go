@@ -298,7 +298,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		APIKeyID:        apiKey.ID,
 		ClientSessionID: service.MessagesClientSessionIDFromHeader(c),
 	}
-	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
+	platform := requestSchedulingPlatform(c, apiKey)
+	c.Request = c.Request.WithContext(service.WithAntigravityRequestTier(c.Request.Context(), parsedReq))
+	sessionHash := h.gatewayService.GenerateSessionHashForPlatform(parsedReq, platform)
 
 	// [DEBUG-STICKY] 打印会话 hash 生成结果
 	reqLog.Debug("sticky.session_hash_generated",
@@ -306,15 +308,6 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		zap.String("metadata_user_id_raw", parsedReq.MetadataUserID),
 	)
 
-	// 获取平台：优先使用强制平台（/antigravity 路由），其次使用 composite 解析出的目标平台，否则使用分组平台
-	platform := ""
-	if forcePlatform, ok := middleware2.GetForcePlatformFromContext(c); ok {
-		platform = forcePlatform
-	} else if resolvedPlatform, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok {
-		platform = resolvedPlatform
-	} else if apiKey.Group != nil {
-		platform = apiKey.Group.Platform
-	}
 	sessionKey := sessionHash
 	if platform == service.PlatformGemini && sessionHash != "" {
 		sessionKey = "gemini:" + sessionHash
@@ -501,12 +494,25 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			writerSizeBeforeForward := c.Writer.Size()
-			setActualUpstreamEndpoint(c, antigravityNativeUpstreamEndpoint(account))
-			if account.Platform == service.PlatformAntigravity && account.Type != service.AccountTypeAPIKey {
-				result, err = h.antigravityGatewayService.Forward(requestCtx, c, account, body, hasBoundSession)
-			} else {
-				result, err = h.geminiCompatService.Forward(requestCtx, c, account, body)
+			forwardBody, forwardModel := body, reqModel
+			if channelMapping.Mapped {
+				forwardModel = channelMapping.MappedModel
+				forwardBody = h.gatewayService.ReplaceModelInBody(body, forwardModel)
 			}
+			endpoint := beginAntigravityTextRoute(c, account, forwardModel)
+			if account.Platform == service.PlatformAntigravity && (account.Type != service.AccountTypeAPIKey || endpoint == EndpointGeminiModels) {
+				result, err = h.antigravityGatewayService.Forward(requestCtx, c, account, forwardBody, hasBoundSession)
+			} else if account.Platform == service.PlatformAntigravity {
+				var attempt *service.ParsedRequest
+				attempt, err = parsedReq.CloneForBody(forwardBody)
+				if err == nil {
+					attempt.Model = forwardModel
+					result, err = h.gatewayService.Forward(requestCtx, c, account, attempt)
+				}
+			} else {
+				result, err = h.geminiCompatService.Forward(requestCtx, c, account, forwardBody)
+			}
+			finishAntigravityTextRoute(c, account, result)
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}
@@ -950,12 +956,13 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			writerSizeBeforeForward := c.Writer.Size()
-			setActualUpstreamEndpoint(c, antigravityNativeUpstreamEndpoint(account))
-			if account.Platform == service.PlatformAntigravity && account.Type != service.AccountTypeAPIKey {
+			endpoint := beginAntigravityTextRoute(c, account, attemptParsedReq.Model)
+			if account.Platform == service.PlatformAntigravity && (account.Type != service.AccountTypeAPIKey || endpoint == EndpointGeminiModels) {
 				result, err = h.antigravityGatewayService.Forward(requestCtx, c, account, attemptBody, hasBoundSession)
 			} else {
 				result, err = h.gatewayService.Forward(requestCtx, c, account, attemptParsedReq)
 			}
+			finishAntigravityTextRoute(c, account, result)
 
 			// 兜底释放串行锁（正常情况已通过回调提前释放）
 			if queueRelease != nil {
@@ -1824,9 +1831,34 @@ type antigravityModelListItem struct {
 
 func writeAntigravityModelsList(c *gin.Context, models []antigravity.ClaudeModel) {
 	items := make([]antigravityModelListItem, 0, len(models))
+	claudeTiers := make(map[string]map[string]bool)
+	for _, model := range models {
+		variant, ok := antigravity.SplitThinkingVariant(model.ID)
+		if !ok || !antigravity.IsClaudeThinkingTierBase(variant.BaseModel) {
+			continue
+		}
+		if claudeTiers[variant.BaseModel] == nil {
+			claudeTiers[variant.BaseModel] = make(map[string]bool)
+		}
+		claudeTiers[variant.BaseModel][variant.Effort] = true
+	}
 	for _, model := range models {
 		item := antigravityModelListItem{ClaudeModel: model}
-		if antigravity.IsGeminiThinkingLevelModel(model.ID) {
+		if antigravity.IsClaudeThinkingTierBase(model.ID) {
+			tiers := claudeTiers[model.ID]
+			for _, option := range []grokReasoningEffortOption{
+				{Value: "low", Label: "Low"}, {Value: "medium", Label: "Medium"}, {Value: "high", Label: "High"},
+			} {
+				if len(tiers) == 0 || tiers[option.Value] {
+					item.ReasoningEfforts = append(item.ReasoningEfforts, option)
+				}
+			}
+			if last := len(item.ReasoningEfforts) - 1; last >= 0 {
+				item.SupportsReasoningEffort = true
+				item.ReasoningEfforts[last].Default = true
+				item.ReasoningEffort = item.ReasoningEfforts[last].Value
+			}
+		} else if antigravity.IsGeminiThinkingLevelModel(model.ID) {
 			defaultEffort := "high"
 			if variant, ok := antigravity.SplitGeminiThinkingVariant(model.ID); ok && variant.ThinkingLevel != "" {
 				defaultEffort = variant.ThinkingLevel
@@ -2539,7 +2571,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 		APIKeyID:        apiKey.ID,
 		ClientSessionID: service.MessagesClientSessionIDFromHeader(c),
 	}
-	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
+	sessionHash := h.gatewayService.GenerateSessionHashForPlatform(parsedReq, requestSchedulingPlatform(c, apiKey))
 
 	// 选择支持该模型的账号
 	account, err := h.gatewayService.SelectAccountForModel(c.Request.Context(), apiKey.GroupID, sessionHash, parsedReq.Model)

@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 // Forward 转发 Claude 协议请求（Claude → Gemini 转换）
@@ -34,13 +35,12 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 }
 
 func (s *AntigravityGatewayService) forwardClaude(ctx context.Context, c *gin.Context, account *Account, body []byte, isStickySession bool) (*ForwardResult, error) {
-	ctx = withAntigravityDevice(ctx, account)
-	beginUpstreamResponseModelObservation(c)
-	// 上游透传账号直接转发，不走 OAuth token 刷新
-	if account.Type == AccountTypeUpstream {
+	if account.Type == AccountTypeUpstream ||
+		(account.Type == AccountTypeAPIKey && isAntigravityGeminiRelay(ctx, account, gjson.GetBytes(body, "model").String())) {
 		return s.ForwardUpstream(ctx, c, account, body)
 	}
-
+	beginUpstreamResponseModelObservation(c)
+	ctx = withAntigravityDevice(ctx, account)
 	startTime := time.Now()
 
 	sessionID := getSessionID(c)
@@ -494,6 +494,7 @@ func (s *AntigravityGatewayService) forwardClaude(ctx context.Context, c *gin.Co
 		UsageIncomplete:               streamRes.usageIncomplete,
 		Model:                         originalModel,
 		UpstreamModel:                 billingModel,
+		ReasoningEffort:               antigravityClaudeTierEffort(billingModel, nil),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        claudeReq.Stream,

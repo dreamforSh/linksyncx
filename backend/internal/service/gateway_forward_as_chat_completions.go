@@ -51,7 +51,12 @@ func (s *GatewayService) ForwardAsChatCompletions(
 
 	// Resolve the final upstream model before model-specific conversion.
 	mappedModel := originalModel
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
+	if account.Platform == PlatformAntigravity && (account.Type == AccountTypeAPIKey || account.Type == AccountTypeUpstream) {
+		mappedModel, err = antigravityClaudeRelayModel(account, originalModel, extractCCReasoningEffortFromBody(body), nil)
+		if err != nil {
+			return nil, err
+		}
+	} else if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(originalModel)
 	} else if oauthMappedModel, matched := account.ResolveAnthropicOAuthMappedModel(originalModel); matched {
 		// Anthropic OAuth/SetupToken account restriction: mimicry below sees the final model.
@@ -129,7 +134,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	}
 
 	// 9. Get access token
-	token, tokenType, err := s.GetAccessToken(ctx, account)
+	token, tokenType, err := s.anthropicCompatAccessToken(ctx, account)
 	if err != nil {
 		// Vertex SA 取 token 时已经过账号代理：代理失效是这个账号的出口故障，换号而不是判死请求。
 		if transportErr := s.handleAccessTokenTransportError(ctx, c, account, err); transportErr != nil {
@@ -179,6 +184,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	// For example, OpenAI xhigh is forwarded as output_config.effort=max.
 	reasoningEffort := NormalizeClaudeOutputEffort(gjson.GetBytes(forwardedBody, "output_config.effort").String())
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardedBody, mappedModel)
+	if account.Platform == PlatformAntigravity {
+		reasoningEffort = antigravityClaudeTierEffort(mappedModel, reasoningEffort)
+	}
 
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {

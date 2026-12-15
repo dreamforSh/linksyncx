@@ -186,8 +186,12 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
 	}
-	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 	groupPlatform := requestSchedulingPlatform(c, apiKey)
+	c.Request = c.Request.WithContext(service.WithAntigravityRequestTier(c.Request.Context(), parsedReq))
+	if groupPlatform == service.PlatformAntigravity {
+		parsedReq.SessionContext.ClientSessionID = service.MessagesClientSessionIDFromHeader(c)
+	}
+	sessionHash := h.gatewayService.GenerateSessionHashForPlatform(parsedReq, groupPlatform)
 	selectionSessionHash := sessionHash
 	if groupPlatform == service.PlatformGemini && selectionSessionHash != "" {
 		selectionSessionHash = "gemini:" + selectionSessionHash
@@ -286,7 +290,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 		accountReleaseFunc = wrapReleaseOnDone(c.Request.Context(), accountReleaseFunc)
 
-		if groupPlatform == service.PlatformGemini && account.Platform != service.PlatformGemini {
+		if groupPlatform == service.PlatformGemini && account.Platform != service.PlatformGemini &&
+			!(account.Platform == service.PlatformAntigravity && account.IsMixedSchedulingEnabled()) {
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}
@@ -296,12 +301,13 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 		// 5. Forward request
 		writerSizeBeforeForward := c.Writer.Size()
-		forwardBody := body
+		forwardBody, forwardModel := body, reqModel
 		if channelMapping.Mapped {
-			forwardBody = h.gatewayService.ReplaceModelInBody(body, channelMapping.MappedModel)
+			forwardModel = channelMapping.MappedModel
+			forwardBody = h.gatewayService.ReplaceModelInBody(body, forwardModel)
 		}
 		var result *service.ForwardResult
-		setActualUpstreamEndpoint(c, "")
+		endpoint := beginAntigravityTextRoute(c, account, forwardModel)
 		if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
 				h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "upstream_error", "Gemini compatibility service is not configured")
@@ -311,7 +317,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				return
 			}
 			result, err = h.geminiCompatService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody)
-		} else if shouldUseAntigravityCompat(account) {
+		} else if shouldUseAntigravityCompat(account) || endpoint == EndpointGeminiModels {
 			if h.antigravityGatewayService == nil {
 				h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")
 				if accountReleaseFunc != nil {
@@ -319,11 +325,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				}
 				return
 			}
-			setActualUpstreamEndpoint(c, EndpointAntigravityGenerateContent)
 			result, err = h.antigravityGatewayService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody, parsedReq)
 		} else {
 			result, err = h.gatewayService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody, parsedReq)
 		}
+		finishAntigravityTextRoute(c, account, result)
 
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
@@ -340,6 +346,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 			sessionID := service.ExtractClientSessionID(c)
+			forceCacheBilling := account.Platform == service.PlatformAntigravity && fs.ForceCacheBilling
 			stampForwardRequestedReasoningEffort(result, service.RequestedReasoningEffortFromContext(c.Request.Context()))
 			channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel)
 			h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
@@ -351,6 +358,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					Account:            account,
 					Subscription:       subscription,
 					PricingAt:          pricingAt,
+					ForceCacheBilling:  forceCacheBilling,
 					InboundEndpoint:    inboundEndpoint,
 					UpstreamEndpoint:   upstreamEndpoint,
 					UserAgent:          userAgent,
@@ -369,13 +377,6 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 
 		if err != nil {
-			if result != nil {
-				h.recordPartialAntigravityUsage(c, err, body, &service.RecordUsageInput{
-					Result: result, APIKey: apiKey, Account: account,
-					Subscription: subscription, PricingAt: pricingAt, ForceCacheBilling: fs.ForceCacheBilling,
-					ChannelUsageFields: clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel),
-				})
-			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				if c.Writer.Size() != writerSizeBeforeForward {
@@ -406,7 +407,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				zap.Error(err),
 			)
 			h.gatewayService.ReleaseStickySessionAfterCommittedNoContent(context.WithoutCancel(c.Request.Context()), apiKey.GroupID, selectionSessionHash, account.ID, err)
-			if result != nil {
+			if result != nil && (account.Platform != service.PlatformAntigravity || result.HasObservedUsage()) {
 				submitForwardUsage(result)
 			}
 			return

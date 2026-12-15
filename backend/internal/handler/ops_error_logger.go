@@ -471,6 +471,11 @@ func setOpsSelectedAccount(c *gin.Context, accountID int64, platform ...string) 
 	service.ClearOpsUpstreamModel(c)
 	c.Set(opsAccountIDKey, accountID)
 	if c.Request != nil {
+		// A retry can fail before it starts forwarding. Drop the previous
+		// Antigravity model's endpoint together with its model attribution.
+		if c.Request.Context().Value(ctxkey.Platform) == service.PlatformAntigravity {
+			setActualUpstreamEndpoint(c, "")
+		}
 		ctx := context.WithValue(c.Request.Context(), ctxkey.AccountID, accountID)
 		if len(platform) > 0 {
 			p := strings.TrimSpace(platform[0])

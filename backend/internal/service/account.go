@@ -873,6 +873,8 @@ func fmix64(h uint64) uint64 {
 // antigravityDefaultPassthroughModels 是 Antigravity 显式 model_mapping 运行时补齐的默认透传条目：
 // 让新模型发布前保存的映射也能调用这些模型。
 var antigravityDefaultPassthroughModels = []string{
+	"claude-opus-5-5",
+	"claude-sonnet-5-5",
 	"gemini-3-flash",
 	"gemini-3.1-pro-high",
 	"gemini-3.1-pro-low",
@@ -1104,11 +1106,10 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 	if mappingSupportsRequestedModel(mapping, requestedModel) {
 		return !a.grokExcludesBuildOnlyModel(requestedModel)
 	}
-	if a.antigravityWhitelistEnabled() {
-		if raw := rawAntigravityModelMapping(a); len(raw) > 0 {
-			// 白名单列裸模型时，带思考档位后缀的旧写法仍可用（后缀只表达思考强度）。
-			return antigravityWhitelistAllowsGeminiTierAlias(raw, requestedModel)
-		}
+	if a.antigravityWhitelistEnabled() && accountHasAntigravityMapping(a) {
+		// The strict mapping has no injected defaults. Reuse the parsed snapshot.
+		return antigravityWhitelistAllowsTierAlias(mapping, requestedModel) ||
+			antigravityWhitelistAllowsBareAlias(mapping, requestedModel)
 	}
 	normalized := normalizeRequestedModelForLookup(a.Platform, requestedModel)
 	return normalized != requestedModel && mappingSupportsRequestedModel(mapping, normalized) &&
@@ -1155,7 +1156,7 @@ func (a *Account) ResolveMappedModel(requestedModel string) (mappedModel string,
 	if mappedModel, matched := resolveRequestedModelInMapping(mapping, requestedModel); matched {
 		return mappedModel, true
 	}
-	if a.antigravityWhitelistEnabled() && len(rawAntigravityModelMapping(a)) > 0 {
+	if a.antigravityWhitelistEnabled() && accountHasAntigravityMapping(a) {
 		return requestedModel, false
 	}
 	normalized := normalizeRequestedModelForLookup(a.Platform, requestedModel)

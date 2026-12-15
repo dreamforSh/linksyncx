@@ -3538,6 +3538,14 @@ func mapGeminiFinishReasonToClaudeStopReason(finishReason string) string {
 }
 
 func convertClaudeMessagesToGeminiGenerateContent(body []byte, model string) ([]byte, error) {
+	out, err := convertClaudeMessagesToGeminiMap(body, model)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
+}
+
+func convertClaudeMessagesToGeminiMap(body []byte, model string) (map[string]any, error) {
 	var req map[string]any
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
@@ -3569,7 +3577,7 @@ func convertClaudeMessagesToGeminiGenerateContent(body []byte, model string) ([]
 	}
 
 	stripGeminiFunctionIDs(out)
-	return json.Marshal(out)
+	return out, nil
 }
 
 func stripGeminiFunctionIDs(req map[string]any) {
@@ -3923,9 +3931,21 @@ func normalizeGeminiRequestForAIStudio(body []byte) []byte {
 		return body
 	}
 
+	if !normalizeGeminiToolsForAIStudio(payload) {
+		return body
+	}
+
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return normalized
+}
+
+func normalizeGeminiToolsForAIStudio(payload map[string]any) bool {
 	tools, ok := payload["tools"].([]any)
 	if !ok || len(tools) == 0 {
-		return body
+		return false
 	}
 
 	modified := false
@@ -3945,16 +3965,7 @@ func normalizeGeminiRequestForAIStudio(body []byte) []byte {
 		delete(tool, "googleSearch")
 		modified = true
 	}
-
-	if !modified {
-		return body
-	}
-
-	normalized, err := json.Marshal(payload)
-	if err != nil {
-		return body
-	}
-	return normalized
+	return modified
 }
 
 func isClaudeWebSearchToolMap(tool map[string]any) bool {

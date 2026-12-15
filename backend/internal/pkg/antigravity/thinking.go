@@ -45,6 +45,36 @@ func GeminiThinkingVariantSuffixes() []string {
 	return out
 }
 
+// IsClaudeThinkingTierBase identifies the Claude families whose effort is
+// encoded in the upstream ID. The legacy -thinking models use a token budget.
+func IsClaudeThinkingTierBase(id string) bool {
+	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(id), "models/")) {
+	case "claude-opus-5-5", "claude-sonnet-5-5":
+		return true
+	}
+	return false
+}
+
+// SplitThinkingVariant is for model selection and discovery only. Claude
+// shares the effort ladder, but never takes Gemini's wire thinkingLevel.
+func SplitThinkingVariant(modelID string) (GeminiThinkingVariant, bool) {
+	id := strings.TrimPrefix(strings.TrimSpace(modelID), "models/")
+	lower := strings.ToLower(id)
+	if !strings.HasPrefix(lower, "claude-") {
+		return SplitGeminiThinkingVariant(id)
+	}
+	for _, spec := range geminiThinkingSuffixSpecs {
+		if spec.effort == "tiered" || !strings.HasSuffix(lower, spec.suffix) {
+			continue
+		}
+		base := id[:len(id)-len(spec.suffix)]
+		if IsClaudeThinkingTierBase(base) {
+			return GeminiThinkingVariant{BaseModel: base, Suffix: spec.suffix, Effort: spec.effort}, true
+		}
+	}
+	return GeminiThinkingVariant{}, false
+}
+
 // SplitGeminiThinkingVariant splits a suffixed Antigravity Gemini thinking variant ID
 // (e.g. "gemini-4-argon-high", "gemini-3.8-flash-medium", "gemini-3.5-flash-extra-low")
 // into its base model ID and thinking metadata.
@@ -109,7 +139,7 @@ func BaseDisplayNameFromThinkingVariant(displayName, bareID string) string {
 	if trimmed == "" {
 		return bareID
 	}
-	if _, ok := SplitGeminiThinkingVariant(trimmed); ok {
+	if _, ok := SplitThinkingVariant(trimmed); ok {
 		if bareID != "" {
 			return bareID
 		}

@@ -202,9 +202,8 @@ func isBareOrSubpathOf(path, root string) bool {
 //     forwarding result consumed by resolveOpenAIUpstreamEndpoint.
 //   - Anthropic  → /v1/messages
 //   - Gemini     → /v1beta/models（显式缓存管理接口保留 /v1beta/cachedContents）
-//   - Antigravity → /v1/messages (Claude) or gemini (Gemini)
-//   - Antigravity routes may target either Claude or Gemini, so the
-//     inbound endpoint is used to distinguish.
+//   - Antigravity → native transport fallback until a text model is selected.
+//     Its protocol is recorded separately from the client request path.
 func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 	inbound = strings.TrimSpace(inbound)
 
@@ -243,15 +242,11 @@ func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 		return EndpointGeminiModels
 
 	case service.PlatformAntigravity:
-		// Antigravity accounts serve both Claude and Gemini.
-		if inbound == EndpointGeminiModels {
-			return EndpointGeminiModels
-		}
-		// 原生 v1internal 入口：上游统一走 streamGenerateContent（非流式在网关侧聚合）。
-		if strings.HasPrefix(inbound, "/v1internal:") {
+		if strings.HasPrefix(inbound, "/v1internal:") || inbound == EndpointMessages ||
+			inbound == EndpointResponses || inbound == EndpointChatCompletions {
 			return EndpointAntigravityGenerateContent
 		}
-		return EndpointMessages
+		return inbound
 	}
 
 	// Unknown platform — fall back to inbound.
@@ -364,11 +359,49 @@ func setActualUpstreamEndpoint(c *gin.Context, endpoint string) {
 	}
 }
 
-// antigravityNativeUpstreamEndpoint 返回 Antigravity OAuth 账号实际调用的上游端点。
-// 这类账号无论入站是 /v1/messages、Chat Completions 还是 Responses，出站都是
-// v1internal:streamGenerateContent；按平台推导会把它误记成 /v1/messages。
-// 上游中转（upstream）账号确实透传到中转站的 /v1/messages，与其他账号一样返回空串，
-// 让 GetUpstreamEndpoint 回到常规推导（同时清掉上一次 failover 尝试留下的值）。
+// Text endpoints describe the selected model's protocol. OAuth transports
+// both over v1internal, whereas relays call the public endpoints directly.
+// mappedModel is final and must not be mapped a second time.
+func antigravityTextUpstreamEndpoint(account *service.Account, mappedModel string) string {
+	if account == nil || account.Platform != service.PlatformAntigravity {
+		return ""
+	}
+	switch service.AntigravityTextProtocol(mappedModel) {
+	case service.PlatformGemini:
+		return EndpointGeminiModels
+	case service.PlatformAnthropic:
+		return EndpointMessages
+	}
+	if account.Type == service.AccountTypeUpstream || account.Type == service.AccountTypeAPIKey {
+		return EndpointMessages
+	}
+	return antigravityNativeUpstreamEndpoint(account)
+}
+
+// Record the selected route before sending so failures without a response
+// are attributed to this attempt, including after account failover.
+func beginAntigravityTextRoute(c *gin.Context, account *service.Account, model string) string {
+	mapped := service.AntigravityTextModel(c.Request.Context(), account, model)
+	endpoint := antigravityTextUpstreamEndpoint(account, mapped)
+	setActualUpstreamEndpoint(c, endpoint)
+	if mapped != "" {
+		service.SetOpsUpstreamModel(c, mapped)
+	}
+	return endpoint
+}
+
+// The forwarding result includes any tier fallback or model substitution.
+// Apply it before either the complete or interrupted usage path runs.
+func finishAntigravityTextRoute(c *gin.Context, account *service.Account, result *service.ForwardResult) {
+	if account == nil || account.Platform != service.PlatformAntigravity || result == nil || result.UpstreamModel == "" {
+		return
+	}
+	if result.UpstreamModel != c.GetString(service.OpsUpstreamModelKey) {
+		service.SetOpsUpstreamModel(c, result.UpstreamModel)
+		setActualUpstreamEndpoint(c, antigravityTextUpstreamEndpoint(account, result.UpstreamModel))
+	}
+}
+
 func antigravityNativeUpstreamEndpoint(account *service.Account) string {
 	if shouldUseAntigravityCompat(account) {
 		return EndpointAntigravityGenerateContent

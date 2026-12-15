@@ -147,6 +147,7 @@ func partialAntigravityUsageResult(c *gin.Context, resp *http.Response, streamRe
 	}, model, upstreamModel, startTime, err)
 	if result != nil {
 		result.Stream = stream
+		result.ReasoningEffort = antigravityClaudeTierEffort(upstreamModel, result.ReasoningEffort)
 		result.UsageIncomplete = true
 	}
 	return result

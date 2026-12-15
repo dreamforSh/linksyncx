@@ -14,9 +14,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/sjson"
 )
 
-// ForwardUpstream 使用 base_url + /v1/messages + 双 header 认证透传上游 Claude 请求
+// ForwardUpstream 按映射后的模型选择 Gemini 原生接口或 Claude Messages 中转。
 func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
 	beginUpstreamResponseModelObservation(c)
 	startTime := time.Now()
@@ -31,8 +32,13 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 	}
 	baseURL = strings.TrimSuffix(baseURL, "/")
 
-	// 解析请求获取模型信息
-	var claudeReq antigravity.ClaudeRequest
+	// 只读取路由字段，避免为长对话复制所有消息和工具定义。
+	var claudeReq struct {
+		Model        string                          `json:"model"`
+		Stream       bool                            `json:"stream"`
+		Thinking     *antigravity.ThinkingConfig     `json:"thinking"`
+		OutputConfig *antigravity.ClaudeOutputConfig `json:"output_config"`
+	}
 	if err := json.Unmarshal(body, &claudeReq); err != nil {
 		return nil, fmt.Errorf("parse claude request: %w", err)
 	}
@@ -40,6 +46,27 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 		return nil, fmt.Errorf("missing model")
 	}
 	originalModel := claudeReq.Model
+	if isAntigravityGeminiRelay(ctx, account, originalModel) {
+		return s.forwardGeminiRelay(ctx, c, account, antigravityCompatRequest{
+			protocol: antigravityCompatMessages, claudeBody: body, originalModel: originalModel,
+			thinking: claudeReq.Thinking, outputConfig: claudeReq.OutputConfig,
+			clientStream: claudeReq.Stream, startTime: startTime,
+		})
+	}
+	var effort *string
+	if claudeReq.OutputConfig != nil {
+		effort = &claudeReq.OutputConfig.Effort
+	}
+	mappedModel, err := antigravityClaudeRelayModel(account, originalModel, effort, claudeReq.Thinking)
+	if err != nil {
+		return nil, err
+	}
+	if mappedModel != originalModel {
+		body, err = sjson.SetBytes(body, "model", mappedModel)
+		if err != nil {
+			return nil, fmt.Errorf("set relay model: %w", err)
+		}
+	}
 
 	// 构建上游请求 URL
 	upstreamURL := baseURL + "/v1/messages"
@@ -114,7 +141,7 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 		_, _ = c.Writer.Write(respBody)
 
 		return &ForwardResult{
-			Model: originalModel,
+			Model: originalModel, UpstreamModel: mappedModel,
 		}, nil
 	}
 
@@ -157,6 +184,8 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 
 	return &ForwardResult{
 		Model:                         originalModel,
+		UpstreamModel:                 mappedModel,
+		ReasoningEffort:               antigravityClaudeTierEffort(mappedModel, nil),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        claudeReq.Stream,

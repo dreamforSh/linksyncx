@@ -18,6 +18,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -54,7 +55,12 @@ type antigravityAuditUpstream struct {
 	service.HTTPUpstream
 	partial  bool
 	requests [][]byte
+	paths    []string
 	tokens   []string
+}
+
+func (u *antigravityAuditUpstream) DoWithTLS(req *http.Request, proxy string, id int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxy, id, concurrency)
 }
 
 func (u *antigravityAuditUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
@@ -63,13 +69,38 @@ func (u *antigravityAuditUpstream) Do(req *http.Request, _ string, _ int64, _ in
 		return nil, err
 	}
 	u.requests = append(u.requests, body)
+	u.paths = append(u.paths, req.URL.Path)
 	u.tokens = append(u.tokens, req.Header.Get("Authorization"))
 	// This fake implements the transport boundary itself: no HTTP client, DNS,
 	// Google request, or credential lookup is involved.
 	frame := `{"response":{"responseId":"audit-response","candidates":[{"content":{"role":"model","parts":[{"text":"Audit answer"}]}}],"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":5,"totalTokenCount":16}}}`
 	frames := "data: " + frame + "\n\n"
 	var reader io.Reader = strings.NewReader(frames)
-	if u.partial {
+	contentType := "text/event-stream"
+	if strings.HasSuffix(req.URL.Path, EndpointMessages) && !gjson.GetBytes(body, "stream").Bool() {
+		contentType = "application/json"
+		reader = strings.NewReader(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"Audit answer"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":5}}`)
+	} else if strings.HasSuffix(req.URL.Path, EndpointMessages) {
+		reader = strings.NewReader(`event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":11,"output_tokens":0}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Audit answer"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`)
+	} else if u.partial {
 		reader = io.MultiReader(reader, antigravityAuditReadError{})
 	} else {
 		frames += "data: " + `{"response":{"responseId":"audit-response","candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":5,"totalTokenCount":16}}}` + "\n\n"
@@ -77,7 +108,7 @@ func (u *antigravityAuditUpstream) Do(req *http.Request, _ string, _ int64, _ in
 	}
 	return &http.Response{
 		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"antigravity-audit-request"}},
+		Header:     http.Header{"Content-Type": {contentType}, "X-Request-Id": {"antigravity-audit-request"}},
 		Body:       io.NopCloser(reader),
 		Request:    req,
 	}, nil
@@ -115,7 +146,7 @@ func newAntigravityAuditHandler(t *testing.T, upstream *antigravityAuditUpstream
 	t.Cleanup(pool.Stop)
 	gateway := service.NewGatewayService(
 		nil, &fakeGroupRepo{group: group}, repo, nil, nil, nil, nil, nil, cfg, snapshot,
-		nil, service.NewBillingService(cfg, nil), nil, billingCache, nil, nil,
+		nil, service.NewBillingService(cfg, nil), nil, billingCache, nil, upstream,
 		service.NewDeferredService(nil, nil, time.Hour),
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
@@ -143,6 +174,144 @@ func antigravityAuditContext(t *testing.T, apiKey *service.APIKey, body []byte) 
 	return c, rec
 }
 
+func TestAntigravityMessagesMixedSchedulingOnlyAffectsOtherGroups(t *testing.T) {
+	for _, group := range []string{service.PlatformAntigravity, service.PlatformComposite, service.PlatformGemini, service.PlatformAnthropic} {
+		t.Run(group, func(t *testing.T) {
+			upstream := &antigravityAuditUpstream{}
+			h, key, account, _ := newAntigravityAuditHandler(t, upstream)
+			key.Group.Platform = group
+			body := []byte(`{"model":"gemini-2.5-pro","max_tokens":64,"messages":[{"role":"user","content":"hello"}]}`)
+			delete(account.Extra, "mixed_scheduling")
+			c, rec := antigravityAuditContext(t, key, body)
+			c.Request.Header.Set("User-Agent", "claude-cli/2.1.0 (external, cli)")
+			if group == service.PlatformComposite {
+				c.Request = c.Request.WithContext(service.WithResolvedTargetPlatform(c.Request.Context(), service.PlatformAntigravity))
+			}
+			h.Messages(c)
+			if group == service.PlatformGemini || group == service.PlatformAnthropic {
+				require.Empty(t, upstream.requests)
+				require.GreaterOrEqual(t, rec.Code, 400)
+				return
+			}
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Equal(t, []string{EndpointAntigravityGenerateContent}, upstream.paths)
+			require.Equal(t, EndpointGeminiModels, GetUpstreamEndpoint(c, account.Platform))
+			if group == service.PlatformAntigravity {
+				c, rec = antigravityAuditContext(t, key, body)
+				c.Request.URL.Path = "/antigravity/v1/messages"
+				c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.ForcePlatform, service.PlatformAntigravity))
+				c.Set(string(middleware.ContextKeyForcePlatform), service.PlatformAntigravity)
+				h.Messages(c)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Equal(t, []string{EndpointAntigravityGenerateContent, EndpointAntigravityGenerateContent}, upstream.paths)
+			}
+		})
+	}
+}
+
+func TestAntigravityTextHandlersRouteByEffectiveModel(t *testing.T) {
+	for _, path := range []string{EndpointChatCompletions, EndpointResponses, EndpointMessages} {
+		for _, typ := range []string{service.AccountTypeAPIKey, service.AccountTypeUpstream, service.AccountTypeOAuth} {
+			for _, tc := range []struct{ alias, model, endpoint string }{
+				{"claude-alias", "gemini-2.5-pro", EndpointGeminiModels},
+				{"gemini-alias", "claude-sonnet-4-6", EndpointMessages},
+			} {
+				for _, group := range []string{service.PlatformAntigravity, service.PlatformComposite} {
+					t.Run(group+"/"+typ+path+"/"+tc.alias, func(t *testing.T) {
+						upstream := &antigravityAuditUpstream{}
+						h, key, account, repo := newAntigravityAuditHandler(t, upstream)
+						key.Group.Platform = group
+						key.Group.AllowMessagesDispatch = false
+						delete(account.Extra, "mixed_scheduling")
+						account.Type = typ
+						if typ != service.AccountTypeOAuth {
+							account.Credentials = map[string]any{"base_url": "https://relay.example", "api_key": "relay-key"}
+						}
+						account.Credentials["model_mapping"] = map[string]any{tc.alias: tc.model}
+						body := fmt.Sprintf(`{"model":%q,"max_tokens":64,"messages":[{"role":"user","content":"hello"}]}`, tc.alias)
+						if path == EndpointResponses {
+							body = fmt.Sprintf(`{"model":%q,"input":"hello"}`, tc.alias)
+						}
+						c, rec := antigravityAuditContext(t, key, []byte(body))
+						c.Request.URL.Path = path
+						if group == service.PlatformComposite {
+							c.Request = c.Request.WithContext(service.WithResolvedTargetPlatform(c.Request.Context(), service.PlatformAntigravity))
+						}
+						c.Request.Header.Set("User-Agent", "claude-cli/2.1.0 (external, cli)")
+						switch path {
+						case EndpointMessages:
+							h.Messages(c)
+						case EndpointChatCompletions:
+							h.ChatCompletions(c)
+						case EndpointResponses:
+							h.Responses(c)
+						}
+						h.usageRecordWorkerPool.Stop()
+						require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+						require.Contains(t, rec.Body.String(), "Audit answer")
+						require.Len(t, upstream.paths, 1)
+						payload := upstream.requests[0]
+						wantPath := EndpointMessages
+						switch {
+						case typ == service.AccountTypeOAuth:
+							wantPath = EndpointAntigravityGenerateContent
+							require.Equal(t, tc.model, gjson.GetBytes(payload, "model").String())
+							require.True(t, gjson.GetBytes(payload, "request.contents").IsArray())
+						case tc.endpoint == EndpointGeminiModels:
+							wantPath = EndpointGeminiModels + "/" + tc.model + ":streamGenerateContent"
+							require.True(t, gjson.GetBytes(payload, "contents").IsArray())
+							require.False(t, gjson.GetBytes(payload, "messages").Exists())
+						default:
+							require.Equal(t, tc.model, gjson.GetBytes(payload, "model").String())
+							require.True(t, gjson.GetBytes(payload, "messages").IsArray())
+						}
+						if typ == service.AccountTypeAPIKey {
+							wantPath = "/antigravity" + wantPath
+						}
+						require.Equal(t, wantPath, upstream.paths[0])
+						require.Equal(t, tc.model, c.GetString(service.OpsUpstreamModelKey))
+						require.Equal(t, path, GetInboundEndpoint(c))
+						require.Equal(t, tc.endpoint, GetUpstreamEndpoint(c, account.Platform))
+						logs := repo.recorded()
+						require.Len(t, logs, 1)
+						require.Equal(t, &path, logs[0].InboundEndpoint)
+						require.Equal(t, &tc.endpoint, logs[0].UpstreamEndpoint)
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestAntigravityTextPartialUsageKeepsModelEndpoint(t *testing.T) {
+	for _, tc := range []struct{ path, body, model, endpoint string }{
+		{EndpointChatCompletions, `{"model":"alias","stream":true,"messages":[{"role":"user","content":"hi"}]}`, "gemini-2.5-pro", EndpointGeminiModels},
+		{EndpointResponses, `{"model":"alias","stream":true,"input":"hi"}`, "claude-sonnet-4-6", EndpointMessages},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			upstream := &antigravityAuditUpstream{partial: true}
+			h, key, account, repo := newAntigravityAuditHandler(t, upstream)
+			key.Group.Platform = service.PlatformAntigravity
+			account.Credentials["model_mapping"] = map[string]any{"alias": tc.model}
+			c, _ := antigravityAuditContext(t, key, []byte(tc.body))
+			c.Request.URL.Path = tc.path
+			if tc.path == EndpointChatCompletions {
+				h.ChatCompletions(c)
+			} else {
+				h.Responses(c)
+			}
+			h.usageRecordWorkerPool.Stop()
+			require.Len(t, upstream.paths, 1)
+			logs := repo.recorded()
+			require.Len(t, logs, 1)
+			require.Equal(t, uint64(1), h.usageRecordWorkerPool.Stats().SubmittedTasks)
+			require.True(t, logs[0].UsageIncomplete)
+			require.Equal(t, &tc.path, logs[0].InboundEndpoint)
+			require.Equal(t, &tc.endpoint, logs[0].UpstreamEndpoint)
+		})
+	}
+}
+
 func TestAntigravityAuditMessagesGeminiMixedProtocol(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		for _, partial := range []bool{false, true} {
@@ -158,6 +327,9 @@ func TestAntigravityAuditMessagesGeminiMixedProtocol(t *testing.T) {
 				require.True(t, ok)
 				require.Equal(t, account.ID, selected, "the real handler must select the mixed Antigravity account from the Gemini group")
 				require.Len(t, upstream.requests, 1, "a delivered/partial response must never launch another upstream attempt")
+				require.Equal(t, []string{EndpointAntigravityGenerateContent}, upstream.paths)
+				require.Equal(t, EndpointMessages, GetInboundEndpoint(c))
+				require.Equal(t, EndpointGeminiModels, GetUpstreamEndpoint(c, account.Platform))
 				payload := upstream.requests[0]
 				require.True(t, gjson.GetBytes(payload, "request.contents").IsArray(), string(payload))
 				require.False(t, gjson.GetBytes(payload, "messages").Exists(), "Anthropic messages must be converted before reaching Antigravity")
@@ -191,6 +363,8 @@ func TestAntigravityAuditMessagesGeminiMixedProtocol(t *testing.T) {
 				require.NotContains(t, rec.Body.String(), `"usageMetadata"`)
 				logs := repo.recorded()
 				require.Len(t, logs, 1, "normal and partial paths must each submit usage exactly once, never both partial and success billing")
+				require.Equal(t, EndpointMessages, *logs[0].InboundEndpoint)
+				require.Equal(t, EndpointGeminiModels, *logs[0].UpstreamEndpoint)
 				require.Equal(t, 11, logs[0].InputTokens)
 				require.Equal(t, 5, logs[0].OutputTokens)
 				require.Equal(t, partial, logs[0].UsageIncomplete)

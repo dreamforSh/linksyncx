@@ -400,6 +400,7 @@ import TextArea from '@/components/common/TextArea.vue'
 import PerplexityTestControls from '@/components/account/PerplexityTestControls.vue'
 import { Icon } from '@/components/icons'
 import { useClipboard } from '@/composables/useClipboard'
+import { useAntigravityThinking } from '@/composables/useAntigravityThinking'
 import { buildApiUrl } from '@/api/client'
 import { ADMIN_UI_REQUEST_HEADER } from '@/api/adminUIRequest'
 import { adminAPI } from '@/api/admin'
@@ -437,7 +438,8 @@ const hasResponseHeader = ref(false)
 const errorMessage = ref('')
 const availableModels = ref<ClaudeModel[]>([])
 const selectedModelId = ref('')
-const selectedThinkingLevel = ref('')
+const { selectedThinkingLevel, thinkingLevelOptions, supportsThinkingLevelSelect } =
+  useAntigravityThinking(() => props.account?.platform, selectedModelId)
 const testPrompt = ref('')
 const loadingModels = ref(false)
 const modelsLoadError = ref(false)
@@ -493,21 +495,6 @@ const prioritizedGeminiModels = [
   'gemini-3-pro-preview',
   'gemini-2.0-flash'
 ]
-const thinkingLevelOptions = computed(() => [
-  { value: '', label: t('admin.accounts.thinkingLevelDefault') },
-  { value: 'minimal', label: t('admin.accounts.thinkingLevelMinimal') },
-  { value: 'low', label: t('admin.accounts.thinkingLevelLow') },
-  { value: 'medium', label: t('admin.accounts.thinkingLevelMedium') },
-  { value: 'high', label: t('admin.accounts.thinkingLevelHigh') },
-  { value: 'xhigh', label: t('admin.accounts.thinkingLevelXHigh') },
-  { value: 'none', label: t('admin.accounts.thinkingLevelNone') }
-])
-const supportsThinkingLevelSelect = computed(() => {
-  if (props.account?.platform !== 'antigravity') return false
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gemini-') || modelID.includes('-image')) return false
-  return modelID.startsWith('gemini-4') || modelID.startsWith('gemini-3')
-})
 const supportsGeminiImageTest = computed(() => {
   const modelID = selectedModelId.value.toLowerCase()
   if (!modelID.startsWith('gemini-') || !modelID.includes('-image')) return false

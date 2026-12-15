@@ -193,7 +193,13 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
 	}
-	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
+	groupPlatform := requestSchedulingPlatform(c, apiKey)
+	requestCtx = service.WithAntigravityRequestTier(requestCtx, parsedReq)
+	c.Request = c.Request.WithContext(requestCtx)
+	if groupPlatform == service.PlatformAntigravity {
+		parsedReq.SessionContext.ClientSessionID = service.MessagesClientSessionIDFromHeader(c)
+	}
+	sessionHash := h.gatewayService.GenerateSessionHashForPlatform(parsedReq, groupPlatform)
 
 	// 3. Account selection + failover loop
 	fs := NewFailoverState(h.maxAccountSwitches, false)
@@ -290,13 +296,14 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 
 		// 5. Forward request
 		writerSizeBeforeForward := c.Writer.Size()
-		forwardBody := body
+		forwardBody, forwardModel := body, reqModel
 		if channelMapping.Mapped {
-			forwardBody = h.gatewayService.ReplaceModelInBody(body, channelMapping.MappedModel)
+			forwardModel = channelMapping.MappedModel
+			forwardBody = h.gatewayService.ReplaceModelInBody(body, forwardModel)
 		}
 		var result *service.ForwardResult
-		setActualUpstreamEndpoint(c, "")
-		if shouldUseAntigravityCompat(account) {
+		endpoint := beginAntigravityTextRoute(c, account, forwardModel)
+		if shouldUseAntigravityCompat(account) || endpoint == EndpointGeminiModels {
 			if h.antigravityGatewayService == nil {
 				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")
 				if accountReleaseFunc != nil {
@@ -304,11 +311,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				}
 				return
 			}
-			setActualUpstreamEndpoint(c, EndpointAntigravityGenerateContent)
 			result, err = h.antigravityGatewayService.ForwardAsResponses(requestCtx, c, account, forwardBody, parsedReq)
 		} else {
 			result, err = h.gatewayService.ForwardAsResponses(requestCtx, c, account, forwardBody, parsedReq)
 		}
+		finishAntigravityTextRoute(c, account, result)
 
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
@@ -325,6 +332,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 			sessionID := service.ExtractClientSessionID(c)
+			forceCacheBilling := account.Platform == service.PlatformAntigravity && fs.ForceCacheBilling
 			stampForwardRequestedReasoningEffort(result, service.RequestedReasoningEffortFromContext(c.Request.Context()))
 			channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel)
 			h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
@@ -336,6 +344,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 					Account:            account,
 					Subscription:       subscription,
 					PricingAt:          pricingAt,
+					ForceCacheBilling:  forceCacheBilling,
 					InboundEndpoint:    inboundEndpoint,
 					UpstreamEndpoint:   upstreamEndpoint,
 					UserAgent:          userAgent,
@@ -354,13 +363,6 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		}
 
 		if err != nil {
-			if result != nil {
-				h.recordPartialAntigravityUsage(c, err, body, &service.RecordUsageInput{
-					Result: result, APIKey: apiKey, Account: account,
-					Subscription: subscription, PricingAt: pricingAt, ForceCacheBilling: fs.ForceCacheBilling,
-					ChannelUsageFields: clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel),
-				})
-			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				// Can't failover if streaming content already sent
@@ -394,7 +396,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			// The response is already committed, so the client retries; send that
 			// retry through scheduling again instead of back to this account.
 			h.gatewayService.ReleaseStickySessionAfterCommittedNoContent(context.WithoutCancel(requestCtx), apiKey.GroupID, sessionHash, account.ID, err)
-			if result != nil {
+			if result != nil && (account.Platform != service.PlatformAntigravity || result.HasObservedUsage()) {
 				submitForwardUsage(result)
 			}
 			return

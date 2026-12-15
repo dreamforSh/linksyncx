@@ -420,3 +420,39 @@ func TestAntigravityGemini4TierSplit_TierEchoIsNotModelMismatch(t *testing.T) {
 		require.Equal(t, tc.mismatch, *got, tc.sent+" vs "+tc.response)
 	}
 }
+
+func TestAntigravityGemini4TierSplit_TierOnlyWhitelistServesBareModel(t *testing.T) {
+	// 白名单还是旧目录（只有带档位的变体），客户端按新模型列表请求裸模型名。
+	account := newAntigravityAccountWithObservedCatalog(9_100_021, antigravityGemini4TierCatalog)
+	account.Credentials[AntigravityModelRestrictionModeKey] = "whitelist"
+	raw := map[string]any{}
+	for _, id := range antigravityGemini4TierCatalog {
+		raw[id] = id
+	}
+	account.Credentials["model_mapping"] = raw
+	svc := &AntigravityGatewayService{}
+
+	for _, model := range []string{"gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-hydrogen-tiered"} {
+		require.True(t, account.IsModelSupported(model), model)
+		require.NotEmpty(t, mapAntigravityModel(account, model), model)
+	}
+	require.False(t, account.IsModelSupported("gemini-4-argon"))
+	require.Empty(t, mapAntigravityModel(account, "gemini-4-argon"))
+
+	for _, tt := range []struct{ model, tier, want string }{
+		{"gemini-4-carbon", "", "gemini-4-carbon-high"},
+		{"gemini-4-carbon", "low", "gemini-4-carbon-low"},
+		{"gemini-4-carbon", "xhigh", "gemini-4-carbon-high"},
+		{"gemini-4-neon", "xhigh", "gemini-4-neon-xhigh"},
+		{"gemini-4-hydrogen-tiered", "xhigh", "gemini-4-hydrogen-tiered-xhigh"},
+	} {
+		require.Equal(t, tt.want, svc.getMappedModelForThinkingLevel(account, tt.model, tt.tier), tt.model+"/"+tt.tier)
+	}
+
+	// 白名单里没有的档位变体不能靠裸名兜底放行到上游不存在的 ID。
+	narrow := newAntigravityAccountWithObservedCatalog(9_100_022, antigravityGemini4TierCatalog)
+	narrow.Credentials[AntigravityModelRestrictionModeKey] = "whitelist"
+	narrow.Credentials["model_mapping"] = map[string]any{"gemini-4-carbon-low": "gemini-4-carbon-low"}
+	require.Equal(t, "gemini-4-carbon-low", svc.getMappedModelForThinkingLevel(narrow, "gemini-4-carbon", "xhigh"))
+	require.False(t, narrow.IsModelSupported("gemini-4-neon"))
+}

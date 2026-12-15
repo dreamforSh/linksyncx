@@ -45,6 +45,17 @@ func checkAnthropicMessagesCredential(account *Account) error {
 	}
 }
 
+func (s *GatewayService) anthropicCompatAccessToken(ctx context.Context, account *Account) (string, string, error) {
+	if account.Platform == PlatformAntigravity && account.Type == AccountTypeUpstream {
+		key := strings.TrimSpace(account.GetCredential("api_key"))
+		if key == "" || strings.TrimSpace(account.GetCredential("base_url")) == "" {
+			return "", "", fmt.Errorf("missing Antigravity relay URL or API key")
+		}
+		return key, "apikey", nil
+	}
+	return s.GetAccessToken(ctx, account)
+}
+
 func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token, tokenType, modelID string, reqStream bool, mimicClaudeCode bool) (*http.Request, []byte, error) {
 	req, wireBody, _, err := s.buildUpstreamRequestIndexed(ctx, c, account, body, nil, token, tokenType, modelID, reqStream, mimicClaudeCode)
 	return req, wireBody, err
@@ -67,7 +78,15 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	// 确定目标URL
 	targetURL := claudeAPIURL
 	baseURL := ""
-	if account.Type == AccountTypeAPIKey {
+	upstreamRelay := account.Platform == PlatformAntigravity && account.Type == AccountTypeUpstream
+	if upstreamRelay {
+		validatedURL, err := s.validateUpstreamBaseURL(strings.TrimSpace(account.GetCredential("base_url")))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		baseURL = validatedURL
+		targetURL = buildAnthropicMessagesURL(validatedURL)
+	} else if account.Type == AccountTypeAPIKey {
 		baseURL = getAnthropicGatewayBaseURL(account)
 		if baseURL != "" {
 			validatedURL, err := s.validateUpstreamBaseURL(baseURL)
@@ -175,6 +194,9 @@ func (s *GatewayService) buildUpstreamRequestIndexed(ctx context.Context, c *gin
 	// 设置认证头（2.1.280 抓包为 Canonical 形态）
 	if tokenType == "oauth" {
 		setHeaderRaw(req.Header, "Authorization", "Bearer "+token)
+	} else if upstreamRelay {
+		setHeaderRaw(req.Header, "Authorization", "Bearer "+token)
+		setHeaderRaw(req.Header, "x-api-key", token)
 	} else {
 		// Ollama Cloud Anthropic 兼容端点按实际 base_url 强制 Bearer（同上方
 		// targetURL 的 base 取值），其余保持 extra/default 行为。

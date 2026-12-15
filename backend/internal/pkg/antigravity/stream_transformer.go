@@ -53,11 +53,11 @@ type StreamingProcessor struct {
 	finalUsage        any
 
 	// Gemini 的 prompt tokens 包含缓存命中，Claude 的 input tokens 不包含。
-	inputTokens       int
-	outputTokens      int
+	promptTokens      int
+	candidateTokens   int
 	cacheReadTokens   int
 	imageOutputTokens int
-	// thinkingTokens 是 outputTokens 中的思考部分（Gemini thoughtsTokenCount），
+	// thinkingTokens 是输出中的思考部分（Gemini thoughtsTokenCount），
 	// 只用于向 OpenAI 兼容下游报告 reasoning_tokens，不影响计费总量。
 	thinkingTokens int
 	hasContent     bool
@@ -116,13 +116,13 @@ func (p *StreamingProcessor) ProcessLineEvents(line string) []apicompat.Anthropi
 	v1Resp, err := parseGeminiResponse([]byte(data))
 	if v1Resp != nil && v1Resp.Response.UsageMetadata != nil {
 		metadata := v1Resp.Response.UsageMetadata
-		cached := metadata.CachedContentTokenCount
-		// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
-		p.inputTokens = max(metadata.PromptTokenCount-cached, 0)
-		p.outputTokens = metadata.CandidatesTokenCount + metadata.ThoughtsTokenCount
-		p.thinkingTokens = metadata.ThoughtsTokenCount
-		p.cacheReadTokens = cached
-		p.imageOutputTokens = metadata.ImageOutputTokens()
+		// Counts are cumulative. Relays may split prompt/cache and output
+		// usage across frames or repeat a previous snapshot at the end.
+		p.promptTokens = max(p.promptTokens, metadata.PromptTokenCount)
+		p.cacheReadTokens = max(p.cacheReadTokens, metadata.CachedContentTokenCount)
+		p.candidateTokens = max(p.candidateTokens, metadata.CandidatesTokenCount)
+		p.thinkingTokens = max(p.thinkingTokens, metadata.ThoughtsTokenCount)
+		p.imageOutputTokens = max(p.imageOutputTokens, metadata.ImageOutputTokens())
 	}
 	if err != nil {
 		p.err = err
@@ -194,8 +194,8 @@ func (p *StreamingProcessor) FinishEvents() ([]apicompat.AnthropicStreamEvent, *
 // Usage 返回不受后续处理或调用方修改影响的上游用量快照。
 func (p *StreamingProcessor) Usage() *ClaudeUsage {
 	return &ClaudeUsage{
-		InputTokens:          p.inputTokens,
-		OutputTokens:         p.outputTokens,
+		InputTokens:          max(p.promptTokens-p.cacheReadTokens, 0),
+		OutputTokens:         p.candidateTokens + p.thinkingTokens,
 		CacheReadInputTokens: p.cacheReadTokens,
 		ImageOutputTokens:    p.imageOutputTokens,
 	}

@@ -1478,10 +1478,10 @@ export default {
       expiresAtHint: 'Leave empty for no expiration',
       expiresAtTimezoneHint: 'Input is interpreted in your browser time zone ({timezone}).',
       higherPriorityFirst: 'Lower value means higher priority',
-      mixedScheduling: 'Use in /v1/messages',
-      mixedSchedulingHint: 'Enable to participate in Anthropic/Gemini group scheduling',
+      mixedScheduling: 'Allow mixed scheduling in Anthropic and Gemini groups',
+      mixedSchedulingHint: 'Let other platforms’ groups select this Antigravity account',
       mixedSchedulingTooltip:
-        '!! WARNING !! Antigravity Claude and Anthropic Claude cannot be used in the same context. If you have both Anthropic and Antigravity accounts, enabling this option will cause frequent 400 errors. When enabled, please use the group feature to isolate Antigravity accounts from Anthropic accounts. Make sure you understand this before enabling!!',
+        'This setting only controls participation in Anthropic and Gemini groups. Antigravity routes mapped Gemini models to /v1beta/models and Claude models to /v1/messages. Keep Antigravity Claude and Anthropic Claude in separate groups to avoid 400 errors from incompatible thinking signatures within a conversation.',
       aiCreditsBalance: 'AI Credits',
       allowOverages: 'Allow Overages (AI Credits)',
       allowOveragesTooltip:
@@ -1989,7 +1989,7 @@ export default {
       thinkingLevelHigh: 'High',
       thinkingLevelXHigh: 'Extra High',
       thinkingLevelNone: 'Off',
-      thinkingLevelHint: 'Separates and adapts the thinking level for Gemini 4 and thinking-variant models.',
+      thinkingLevelHint: 'Choose a reasoning level separately for Gemini 3, Gemini 4, Claude Opus 5.5 or Claude Sonnet 5.5 on Antigravity.',
       startTest: 'Start Test',
       testing: 'Testing...',
       retry: 'Retry',

@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/tidwall/gjson"
 )
 
 // defaultAntigravityStickySessionTTL 是 Antigravity 账号粘性会话的默认 TTL。
@@ -118,4 +121,37 @@ func SnapshotAntigravitySticky() AntigravityStickySnapshot {
 		snap.HitRate = float64(snap.Hits) / float64(snap.Total)
 	}
 	return snap
+}
+
+// Use the explicit prompt cache key or first user turn, scoped by API key.
+// In particular, never include later assistant output or rolling cache_control
+// markers. Iterate the parsed JSON view only as far as the first user message.
+func (s *GatewayService) antigravityPromptSessionHash(parsed *ParsedRequest) string {
+	if parsed.SessionContext == nil || parsed.SessionContext.APIKeyID <= 0 {
+		return ""
+	}
+	keyID := parsed.SessionContext.APIKeyID
+	if parsed.bodyIndex != nil {
+		if key := parsed.bodyIndex.get("prompt_cache_key"); key.Type == gjson.String {
+			if id := sanitizeSessionID(key.String()); id != "" {
+				return "agp:" + clientSessionHash(&SessionContext{APIKeyID: keyID, ClientSessionID: id})
+			}
+		}
+	}
+	var anchor strings.Builder
+	if raw := parsed.MessagesRaw(); len(raw) != 0 {
+		parseRawJSONView(raw).ForEach(func(_, msg gjson.Result) bool {
+			if msg.Get("role").String() != "user" {
+				return true
+			}
+			appendResponsesContentText(&anchor, msg.Get("content"))
+			return false
+		})
+	} else {
+		appendResponsesSessionAnchorFromRaw(&anchor, parsed.InputRaw())
+	}
+	if anchor.Len() == 0 {
+		return ""
+	}
+	return "ag1:" + strconv.FormatInt(keyID, 10) + ":" + s.hashContent(anchor.String())
 }

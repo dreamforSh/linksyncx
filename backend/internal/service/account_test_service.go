@@ -551,7 +551,10 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 				testModelID = fallback
 			}
 		}
-		testModelID = account.GetMappedModel(testModelID)
+		// Antigravity's relay dispatcher has already resolved the requested tier.
+		if account.Platform != PlatformAntigravity || modelID == "" {
+			testModelID = account.GetMappedModel(testModelID)
+		}
 	}
 	// Anthropic OAuth/SetupToken 账号同样按账号级模型限制（白名单/映射）解析，与实际转发一致。
 	if mappedModel, matched := account.ResolveAnthropicOAuthMappedModel(testModelID); matched {
@@ -2520,7 +2523,9 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 		testModelID = geminiDefaultTestModel(account)
 	}
 
-	testModelID = nativeGeminiModel(account, testModelID, nil)
+	if account.Platform != PlatformAntigravity {
+		testModelID = nativeGeminiModel(account, testModelID, nil)
+	}
 
 	// Set SSE headers
 	c.Writer.Header().Set("Content-Type", "text/event-stream")
@@ -2585,7 +2590,15 @@ func (s *AccountTestService) routeAntigravityTest(c *gin.Context, account *Accou
 	}
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeUpstream {
 		effectiveModel := resolveAntigravityRelayTestModel(account, modelID)
-		if strings.HasPrefix(effectiveModel, "gemini-") || strings.HasPrefix(account.GetMappedModel(effectiveModel), "gemini-") {
+		if mapped, ok := resolveGeminiThinkingVariantForLevel(account, effectiveModel, level); ok {
+			if mapped == "" {
+				return s.sendErrorAndEnd(c, "Requested model tier is not available on this account")
+			}
+			effectiveModel = mapped
+		} else {
+			effectiveModel = account.GetMappedModel(effectiveModel)
+		}
+		if isAntigravityGeminiModel(effectiveModel) {
 			return s.testGeminiAccountConnection(c, account, effectiveModel, prompt)
 		}
 		return s.testClaudeAccountConnection(c, account, effectiveModel)
