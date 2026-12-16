@@ -122,7 +122,7 @@ func TestCachedAntigravityUsageDoesNotMutateSharedEntry(t *testing.T) {
 	reset := time.Now().Add(time.Hour)
 	entry := &UsageInfo{FiveHour: &UsageProgress{ResetsAt: &reset, RemainingSeconds: 1}}
 	s.cache.antigravityCache.Store(int64(4301), &antigravityUsageCache{usageInfo: entry, timestamp: time.Now()})
-	got, ok := s.cachedAntigravityUsage(4301, false)
+	got, ok := s.cachedAntigravityUsage(4301, [32]byte{}, false)
 	if !ok || got.FiveHour.RemainingSeconds < 3000 {
 		t.Fatalf("remaining seconds not recalculated: %+v", got)
 	}

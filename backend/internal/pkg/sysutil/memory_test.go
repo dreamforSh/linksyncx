@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,11 +85,15 @@ func TestCgroupMemoryLimit(t *testing.T) {
 		self := filepath.Join(t.TempDir(), "cgroup")
 		writeFile(t, filepath.Join(parent, "outside", "memory.max"), "1073741824\n")
 		writeFile(t, filepath.Join(root, "memory.max"), "max\n")
-		require.NoError(t, os.Symlink(filepath.Join(parent, "outside"), filepath.Join(root, "link")))
-
 		writeFile(t, self, "0::/../outside\n")
 		require.Zero(t, cgroupMemoryLimit(root, self))
 
+		if err := os.Symlink(filepath.Join(parent, "outside"), filepath.Join(root, "link")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlink requires privilege on Windows: %v", err)
+			}
+			require.NoError(t, err)
+		}
 		writeFile(t, self, "0::/link\n")
 		require.Zero(t, cgroupMemoryLimit(root, self))
 	})

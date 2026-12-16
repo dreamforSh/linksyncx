@@ -303,40 +303,6 @@ func TestDefaultPricingIncludesGemini4NeonRates(t *testing.T) {
 	}
 }
 
-func TestAntigravityV1InternalWireWrapsResponses(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, nil)
-
-	c, rec := newAntigravityCompatContext(http.MethodPost, "/v1internal:streamGenerateContent", nil)
-	MarkAntigravityV1InternalWire(c)
-	_, err := svc.handleGeminiStreamingResponse(c, newAntigravityGemini4StreamResponse(), time.Now())
-	require.NoError(t, err)
-	frames := 0
-	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
-		frames++
-		payload := strings.TrimPrefix(line, "data: ")
-		require.True(t, strings.HasPrefix(payload, `{"response":{`), payload)
-		require.NotContains(t, payload, "traceId")
-	}
-	require.Equal(t, 4, frames)
-
-	c, rec = newAntigravityCompatContext(http.MethodPost, "/v1internal:generateContent", nil)
-	MarkAntigravityV1InternalWire(c)
-	_, err = svc.handleGeminiStreamToNonStreaming(c, newAntigravityGemini4StreamResponse(), time.Now())
-	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(rec.Body.String(), `{"response":{`), rec.Body.String())
-	require.Contains(t, rec.Body.String(), `"thoughtsTokenCount":50`)
-
-	// 未标记时保持 /v1beta 的解包格式。
-	c, rec = newAntigravityCompatContext(http.MethodPost, "/antigravity/v1beta/models/gemini-4-neon:streamGenerateContent", nil)
-	_, err = svc.handleGeminiStreamingResponse(c, newAntigravityGemini4StreamResponse(), time.Now())
-	require.NoError(t, err)
-	require.NotContains(t, rec.Body.String(), `{"response":`)
-}
-
 func TestAntigravityGemini4TierSplit_SyncFoldsTiersToBareModels(t *testing.T) {
 	metadata := map[string]UpstreamModelMetadata{
 		"gemini-4-neon-high": {ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)", ContextWindow: 1_048_576},

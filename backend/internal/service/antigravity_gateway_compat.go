@@ -22,7 +22,6 @@ type antigravityCompatProtocol uint8
 const (
 	antigravityCompatChatCompletions antigravityCompatProtocol = iota
 	antigravityCompatResponses
-	antigravityCompatMessages
 )
 
 const (
@@ -151,11 +150,7 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	})
 }
 
-func (s *AntigravityGatewayService) validateAntigravityCompatAccount(ctx context.Context, c *gin.Context, account *Account, body []byte) error {
-	if account != nil && account.Type != AccountTypeOAuth && strings.TrimSpace(account.GetCredential("base_url")) != "" &&
-		isAntigravityGeminiRelay(ctx, account, gjson.GetBytes(body, "model").String()) {
-		return nil
-	}
+func (s *AntigravityGatewayService) validateAntigravityCompatAccount(_ context.Context, c *gin.Context, account *Account, _ []byte) error {
 	if account != nil && account.Platform == PlatformAntigravity && account.Type == AccountTypeOAuth {
 		return nil
 	}
@@ -240,9 +235,6 @@ func (s *AntigravityGatewayService) forwardAntigravityCompatOnce(
 	request antigravityCompatRequest,
 ) (*ForwardResult, error) {
 	beginUpstreamResponseModelObservation(c)
-	if account.Type != AccountTypeOAuth {
-		return s.forwardGeminiRelay(ctx, c, account, request)
-	}
 	ctx = withAntigravityDevice(ctx, account)
 	call, err := s.prepareAntigravityCompatCall(ctx, c, account, request)
 	if err != nil {
@@ -504,12 +496,6 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatSuccess(
 	call *antigravityCompatUpstreamCall,
 	resp *http.Response,
 ) (*antigravityStreamResult, error) {
-	if call.request.protocol == antigravityCompatMessages {
-		if call.request.clientStream {
-			return s.handleClaudeStreamingResponse(c, resp, call.request.startTime, call.request.originalModel)
-		}
-		return s.handleClaudeStreamToNonStreaming(c, resp, call.request.startTime, call.request.originalModel)
-	}
 	if call.request.clientStream {
 		if call.request.protocol == antigravityCompatChatCompletions {
 			return s.handleChatCompletionsStreamingFromAntigravity(
@@ -577,9 +563,6 @@ func (s *AntigravityGatewayService) handleAntigravityCompatHTTPError(
 			ResponseBody:    body,
 			ResponseHeaders: resp.Header.Clone(),
 		}
-	}
-	if call.request.protocol == antigravityCompatMessages {
-		return s.writeMappedClaudeError(c, account, resp.StatusCode, resp.Header.Get("x-request-id"), body)
 	}
 	return s.writeMappedAntigravityCompatError(c, account, resp.StatusCode, resp.Header.Get("x-request-id"), body)
 }

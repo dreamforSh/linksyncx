@@ -21,6 +21,7 @@ export const PROVIDER_DEEPSEEK: Provider = 'deepseek'
 export const PROVIDER_MINIMAX: Provider = 'minimax'
 export const PROVIDER_OPENCODE_GO: Provider = 'opencode_go'
 export const PROVIDER_COMMAND_CODE: Provider = 'command_code'
+export const PROVIDER_OLLAMA_CLOUD: Provider = 'ollama_cloud'
 
 /**
  * V2/V3 被动监控按使用记录的账号平台分组，平台集合比 V1 provider 多。
@@ -38,6 +39,9 @@ export const DEFAULT_DEEPSEEK_ENDPOINT = 'https://api.deepseek.com'
 export const DEFAULT_MINIMAX_ENDPOINT = 'https://api.minimaxi.com'
 export const DEFAULT_OPENCODE_GO_ENDPOINT = 'https://opencode.ai/zen/go/v1'
 export const DEFAULT_COMMAND_CODE_ENDPOINT = 'https://api.commandcode.ai/provider/v1'
+// ollama_cloud 官方 OpenAI 兼容端点：探活 adapter 追加 /v1/chat/completions，
+// 与后端 DefaultOllamaCloudBaseURL (https://ollama.com/v1) 同源。
+export const DEFAULT_OLLAMA_CLOUD_ENDPOINT = 'https://ollama.com'
 
 export const CHECK_MODE_PROBE: CheckMode = 'probe'
 export const CHECK_MODE_QUOTA: CheckMode = 'quota'
@@ -59,6 +63,7 @@ export const PROVIDERS: readonly Provider[] = [
   PROVIDER_MINIMAX,
   PROVIDER_OPENCODE_GO,
   PROVIDER_COMMAND_CODE,
+  PROVIDER_OLLAMA_CLOUD,
 ]
 
 /** 仅支持配额模式（无探活 adapter）的 provider。 */

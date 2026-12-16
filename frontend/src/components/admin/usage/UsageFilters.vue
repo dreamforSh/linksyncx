@@ -219,7 +219,7 @@
       </div>
 
       <!-- Native compaction is independent of the transport request type. -->
-      <div v-if="mode !== 'errors'" class="w-full sm:w-auto sm:min-w-[160px]">
+      <div v-if="mode === 'usage' || mode === 'ranking'" class="w-full sm:w-auto sm:min-w-[160px]">
         <label class="usage-filter-label">{{ t('usage.compactionFilter') }}</label>
         <Select v-model="filters.native_compaction_v2" :options="compactionOptions" :aria-label="t('usage.compactionFilter')" @change="emitChange" />
       </div>
@@ -265,8 +265,9 @@ interface Props {
   /**
    * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
    * ranking 模式:同 usage 但隐藏计费模式筛选与清理/导出按钮(用户排行 tab 用)
+   * cleanup 模式:只显示清理接口支持的筛选项(清理弹窗用)
    */
-  mode?: 'usage' | 'errors' | 'ranking'
+  mode?: 'usage' | 'errors' | 'ranking' | 'cleanup'
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
   flat?: boolean
   /** 低频筛选收进“更多筛选”折叠区（统计页用；清理对话框保持全部展开） */
@@ -391,8 +392,10 @@ const advancedActiveCount = computed(() => {
   if (f.account_id) count++
   if (props.mode !== 'errors') {
     if (f.request_type != null && f.request_type !== '') count++
-    if (f.native_compaction_v2 != null) count++
     if (f.billing_type != null) count++
+  }
+  if ((props.mode === 'usage' || props.mode === 'ranking') && f.native_compaction_v2 != null) {
+    count++
   }
   if (props.mode === 'usage') {
     if (f.billing_mode) count++

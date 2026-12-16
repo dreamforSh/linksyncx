@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -475,11 +476,11 @@ func TestOpenAIGatewayPlatformsServeCountTokens(t *testing.T) {
 	for _, platform := range []string{
 		service.PlatformOpenAI, service.PlatformGrok, service.PlatformPerplexity, service.PlatformCodeBuddy,
 		service.PlatformKimi, service.PlatformZhipu, service.PlatformDeepseek, service.PlatformMiniMax,
-		service.PlatformOpenCodeGo, service.PlatformCommandCode,
+		service.PlatformOpenCodeGo, service.PlatformCommandCode, service.PlatformCline, service.PlatformOllamaCloud,
 	} {
-		require.True(t, isOpenAIGatewayPlatform(platform), platform)
+		require.True(t, domain.UsesOpenAIGateway(platform), platform)
 	}
 	for _, platform := range []string{service.PlatformAnthropic, service.PlatformGemini, service.PlatformAntigravity, service.PlatformComposite, ""} {
-		require.False(t, isOpenAIGatewayPlatform(platform), platform)
+		require.False(t, domain.UsesOpenAIGateway(platform), platform)
 	}
 }

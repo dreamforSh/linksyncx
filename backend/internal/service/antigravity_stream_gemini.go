@@ -31,7 +31,6 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
 	finished := make(map[int]bool)
-	v1internalWire := IsAntigravityV1InternalWire(c)
 	endMarker := false
 	needsEventSeparator := false
 	result := func(incomplete bool) *antigravityStreamResult {
@@ -164,11 +163,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}
-			if v1internalWire {
-				writer.WriteSSEData(wrapAntigravityV1InternalResponse([]byte(innerStr)))
-			} else {
-				writer.WriteSSEData([]byte(innerStr))
-			}
+			writer.WriteSSEData([]byte(innerStr))
 		case <-timeoutCh:
 			return fail(errors.New("stream data interval timeout"), "stream_timeout")
 		case <-keepaliveCh:

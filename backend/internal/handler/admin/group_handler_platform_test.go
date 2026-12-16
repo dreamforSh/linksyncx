@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 回归分组平台枚举：所有已支持平台（含 Perplexity）必须通过 Create/Update 校验，
-// 非法值仍须被拒，避免前端可选平台与后端请求白名单不一致。
+// 回归分组平台枚举：所有已支持平台（含 Perplexity、CodeBuddy、Ollama Cloud 等）必须通过
+// Create/Update 的 binding 校验；非法值仍须被拒，避免前端可选平台与后端请求白名单不一致。
 func bindGroupPlatformJSON(t *testing.T, target any, body string) error {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -31,7 +31,7 @@ func TestGroupPlatformBinding_AllowedPlatforms(t *testing.T) {
 		"anthropic", "openai", "gemini", "antigravity", "grok", "perplexity", "codebuddy",
 		"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "composite",
 		"typesafe",
-		"command_code", "cline",
+		"command_code", "cline", "ollama_cloud",
 	}
 	for _, platform := range allowed {
 		t.Run("create_"+platform, func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestGroupHandlerPerplexity_CreateAndUpdate(t *testing.T) {
 func TestCompositeRouteTargetPlatform_AllowsConcreteProviders(t *testing.T) {
 	for _, platform := range []string{
 		"anthropic", "openai", "gemini", "antigravity", "grok", "perplexity", "codebuddy",
-		"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "typesafe", "command_code", "cline",
+		"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud",
 	} {
 		var req CompositeRouteRequest
 		body := fmt.Sprintf(`{"public_model":"m","target_platform":%q}`, platform)

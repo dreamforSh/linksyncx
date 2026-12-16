@@ -51,6 +51,10 @@ type StreamingProcessor struct {
 	usageMapHook      UsageMapHook
 	startUsage        any
 	finalUsage        any
+	// thinkingSignaturePrefix 加在 thinking 块签名前；tool_use 的签名不加。
+	thinkingSignaturePrefix string
+	// dropTextSignatures 见 ResponseTransformOptions.DropTextSignatures。
+	dropTextSignatures bool
 
 	// Gemini 的 prompt tokens 包含缓存命中，Claude 的 input tokens 不包含。
 	promptTokens      int
@@ -61,6 +65,12 @@ type StreamingProcessor struct {
 	// 只用于向 OpenAI 兼容下游报告 reasoning_tokens，不影响计费总量。
 	thinkingTokens int
 	hasContent     bool
+
+	promptBlocked bool
+	// visibleContent 表示已开始过 text 或 tool_use 块（思考块不算）。
+	visibleContent bool
+	// streamFailed 表示已发出 error 事件，之后不再输出任何事件。
+	streamFailed bool
 }
 
 // NewStreamingProcessor 创建流式响应处理器
@@ -69,6 +79,18 @@ func NewStreamingProcessor(originalModel string) *StreamingProcessor {
 		blockType:     BlockTypeNone,
 		originalModel: originalModel,
 	}
+}
+
+// SetThinkingSignaturePrefix sets a prefix for the signatures of thinking blocks.
+// tool_use signatures are not changed. An empty prefix keeps the output unchanged.
+func (p *StreamingProcessor) SetThinkingSignaturePrefix(prefix string) {
+	p.thinkingSignaturePrefix = prefix
+}
+
+// SetDropTextSignatures drops the signatures of text parts, so no empty thinking
+// block is emitted to carry them. Thinking and tool_use signatures are kept.
+func (p *StreamingProcessor) SetDropTextSignatures(drop bool) {
+	p.dropTextSignatures = drop
 }
 
 // SetUsageMapHook 的额外字段由字节 API 保留；结构化 API 保留 AnthropicUsage 支持的字段。
@@ -135,11 +157,14 @@ func (p *StreamingProcessor) ProcessLineEvents(line string) []apicompat.Anthropi
 			p.responseID = geminiResp.ResponseID
 		}
 	}
+	if p.streamFailed {
+		return nil
+	}
 
 	var events []apicompat.AnthropicStreamEvent
 	if len(geminiResp.Candidates) > 0 {
 		candidate := &geminiResp.Candidates[0]
-		if !p.messageStartSent && geminiCandidateHasContent(candidate) {
+		if !p.messageStartSent && (geminiCandidateHasContent(candidate) || invalidOutputFinishReasons[candidate.FinishReason] || refusalFinishReasons[candidate.FinishReason]) {
 			events = append(events, p.emitMessageStart()...)
 		}
 		if candidate.Content != nil {
@@ -153,7 +178,17 @@ func (p *StreamingProcessor) ProcessLineEvents(line string) []apicompat.Anthropi
 			if candidate.FinishReason == "MALFORMED_FUNCTION_CALL" {
 				log.Printf("[Antigravity] MALFORMED_FUNCTION_CALL detected in stream for model %s", p.originalModel)
 			}
+			if invalidOutputFinishReasons[candidate.FinishReason] && !p.visibleContent {
+				events = append(events, p.emitInvalidOutputError(candidate.FinishReason)...)
+			}
 		}
+	}
+	if geminiResp.promptBlocked() {
+		p.promptBlocked = true
+		if !p.messageStartSent {
+			events = append(events, p.emitMessageStart()...)
+		}
+		p.finishReason = geminiResp.PromptFeedback.BlockReason
 	}
 	if p.err != nil {
 		return nil
@@ -170,7 +205,7 @@ func (p *StreamingProcessor) Finish() ([]byte, *ClaudeUsage) {
 // FinishEvents 只在收到 finishReason 且没有错误时输出最终事件，重复调用不再输出。
 func (p *StreamingProcessor) FinishEvents() ([]apicompat.AnthropicStreamEvent, *ClaudeUsage) {
 	usage := p.Usage()
-	if p.finished {
+	if p.finished || p.streamFailed {
 		return nil, usage
 	}
 	p.finished = true
@@ -291,21 +326,27 @@ func (p *StreamingProcessor) processPart(part *GeminiPart) []apicompat.Anthropic
 		return append(events, p.processFunctionCall(part.FunctionCall, signature)...)
 	}
 
-	// 独立签名属于尚未关闭的 thinking，不能另建空块而留下原 thinking 无签名。
+	// 独立签名属于尚未关闭的 thinking，不能另建空块而留下原 thinking 无签名；文本已开始后的尾部空签名不建空块。
 	if part.Text == "" && !part.Thought && part.InlineData == nil && signature != "" {
 		if p.blockType == BlockTypeThinking {
 			p.pendingSignature = signature
 			return nil
 		}
-		events = append(events, p.flushTrailingSignature()...)
-		p.trailingSignature = signature
-		return events
+		if !p.dropTextSignatures && !p.visibleContent && p.blockType == BlockTypeNone {
+			events = append(events, p.flushTrailingSignature()...)
+			p.trailingSignature = signature
+			return events
+		}
+		return nil
 	}
 
 	if part.Text != "" || part.Thought {
 		if part.Thought {
 			events = append(events, p.processThinking(part.Text, signature)...)
 		} else {
+			if p.dropTextSignatures {
+				signature = ""
+			}
 			events = append(events, p.processText(part.Text, signature)...)
 		}
 	}
@@ -406,6 +447,9 @@ func (p *StreamingProcessor) startBlock(blockType BlockType, contentBlock *apico
 		ContentBlock: contentBlock,
 	})
 	p.blockType = blockType
+	if blockType == BlockTypeText || blockType == BlockTypeFunction {
+		p.visibleContent = true
+	}
 	return events
 }
 
@@ -417,7 +461,7 @@ func (p *StreamingProcessor) endBlock() []apicompat.AnthropicStreamEvent {
 	if p.blockType == BlockTypeThinking && p.pendingSignature != "" {
 		events = append(events, p.emitDelta(&apicompat.AnthropicDelta{
 			Type:      "signature_delta",
-			Signature: p.pendingSignature,
+			Signature: p.thinkingSignaturePrefix + p.pendingSignature,
 		}))
 		p.pendingSignature = ""
 	}
@@ -455,11 +499,38 @@ func (p *StreamingProcessor) flushTrailingSignature() []apicompat.AnthropicStrea
 func (p *StreamingProcessor) emitEmptyThinkingWithSignature(signature string) []apicompat.AnthropicStreamEvent {
 	events := p.startBlock(BlockTypeThinking, &apicompat.AnthropicContentBlock{Type: "thinking"})
 	events = append(events, p.emitDelta(&apicompat.AnthropicDelta{Type: "thinking_delta"}))
-	events = append(events, p.emitDelta(&apicompat.AnthropicDelta{Type: "signature_delta", Signature: signature}))
+	events = append(events, p.emitDelta(&apicompat.AnthropicDelta{
+		Type:      "signature_delta",
+		Signature: p.thinkingSignaturePrefix + signature,
+	}))
 	return append(events, p.endBlock()...)
 }
 
+func (p *StreamingProcessor) emitInvalidOutputError(finishReason string) []apicompat.AnthropicStreamEvent {
+	if p.streamFailed {
+		return nil
+	}
+	p.streamFailed = true
+	p.messageStopSent = true
+	return []apicompat.AnthropicStreamEvent{{
+		Type: "error",
+		Error: &apicompat.AnthropicStreamError{
+			Type:    "api_error",
+			Message: "upstream finished with " + finishReason + " and no content",
+		},
+	}}
+}
+
 func (p *StreamingProcessor) emitFinish(finishReason string) []apicompat.AnthropicStreamEvent {
+	if p.streamFailed {
+		return nil
+	}
+	// 模型产出无效且没有输出 text 或 tool_use：发可重试的 error 事件，Claude 客户端会重发请求。
+	// 思考块不算：开启思考时，无效调用之前几乎总有思考摘要。
+	if invalidOutputFinishReasons[finishReason] && !p.visibleContent {
+		return p.emitInvalidOutputError(finishReason)
+	}
+
 	events := p.endBlock()
 	events = append(events, p.flushTrailingSignature()...)
 	if len(p.webSearchQueries) > 0 || len(p.groundingChunks) > 0 {
@@ -474,11 +545,10 @@ func (p *StreamingProcessor) emitFinish(finishReason string) []apicompat.Anthrop
 		}
 	}
 
-	stopReason := "end_turn"
-	if p.usedTool {
-		stopReason = "tool_use"
-	} else if finishReason == "MAX_TOKENS" {
-		stopReason = "max_tokens"
+	// 确定 stop_reason
+	stopReason := claudeStopReason(finishReason, p.usedTool)
+	if p.promptBlocked {
+		stopReason = "refusal"
 	}
 	usage, wireUsage := p.eventUsage()
 	p.finalUsage = wireUsage
@@ -572,6 +642,13 @@ func (p *StreamingProcessor) formatEvents(events []apicompat.AnthropicStreamEven
 				"stop_sequence": nil,
 			}
 			data["usage"] = p.finalUsage
+		case "error":
+			if event.Error != nil {
+				data["error"] = map[string]any{
+					"type":    event.Error.Type,
+					"message": event.Error.Message,
+				}
+			}
 		}
 		jsonData, err := json.Marshal(data)
 		if err != nil {

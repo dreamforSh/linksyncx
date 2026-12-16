@@ -180,6 +180,10 @@ var providerAdapters = map[string]providerAdapter{
 	// Chat Completions（未命中协议规则的模型均支持）。
 	MonitorProviderOpenCodeGo:  providerOpenCodeGoChatAdapter,
 	MonitorProviderCommandCode: providerCommandCodeChatAdapter,
+	// ollama_cloud：官方 OpenAI 兼容 Chat Completions（/v1/chat/completions），
+	// 与国产 3 家同构；api_mode 仍只支持 chat_completions（responses 探活
+	// 仅 openai，见 validateAPIMode）。
+	MonitorProviderOllamaCloud: providerOllamaCloudChatAdapter,
 	MonitorProviderAnthropic: {
 		buildPath: func(string) string { return providerAnthropicPath },
 		buildBody: func(model, prompt string) ([]byte, error) {
@@ -242,6 +246,9 @@ var providerOpenCodeGoChatAdapter = withMonitorUserAgent(newOpenAICompatibleChat
 
 //nolint:gochecknoglobals // 适配器表是只读静态数据，初始化后不变更。
 var providerCommandCodeChatAdapter = withMonitorUserAgent(newOpenAICompatibleChatAdapter(providerOpenAIPath), CodexCanonicalUserAgent)
+
+//nolint:gochecknoglobals // 适配器表是只读静态数据，初始化后不变更。
+var providerOllamaCloudChatAdapter = newOpenAICompatibleChatAdapter(providerOpenAIPath)
 
 // withMonitorUserAgent 在 adapter 默认头上追加固定 User-Agent（用户自定义头仍可覆盖）。
 func withMonitorUserAgent(adapter providerAdapter, userAgent func() string) providerAdapter {
@@ -487,9 +494,10 @@ var bodyMergeKeyDenyList = map[string]map[string]bool{
 	MonitorProviderZhipu:    {"model": true, "messages": true, "stream": true},
 	MonitorProviderDeepseek: {"model": true, "messages": true, "stream": true},
 	MonitorProviderMiniMax:  {"model": true, "messages": true, "stream": true},
-	// OpenCode Go / Command Code 探活同为 Chat Completions。
+	// OpenCode Go / Command Code / ollama_cloud 探活同为 Chat Completions。
 	MonitorProviderOpenCodeGo:  {"model": true, "messages": true, "stream": true},
 	MonitorProviderCommandCode: {"model": true, "messages": true, "stream": true},
+	MonitorProviderOllamaCloud: {"model": true, "messages": true, "stream": true},
 }
 
 func checkAPIMode(opts *CheckOptions) string {
@@ -512,7 +520,7 @@ func isOpenAICompatibleChatProvider(provider string) bool {
 	switch provider {
 	case MonitorProviderOpenAI, MonitorProviderGrok,
 		MonitorProviderKimi, MonitorProviderZhipu, MonitorProviderDeepseek, MonitorProviderMiniMax,
-		MonitorProviderOpenCodeGo, MonitorProviderCommandCode:
+		MonitorProviderOpenCodeGo, MonitorProviderCommandCode, MonitorProviderOllamaCloud:
 		return true
 	default:
 		return false

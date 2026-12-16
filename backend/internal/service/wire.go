@@ -380,6 +380,7 @@ func ProvideAdminService(
 	compositeRouteRepo CompositeModelRouteRepository,
 	compositeResolver *CompositeRouteResolver,
 	channelCacheInvalidator ChannelCacheInvalidator,
+	billingService *BillingService,
 	tlsFPProfileService *TLSFingerprintProfileService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 ) AdminService {
@@ -407,6 +408,7 @@ func ProvideAdminService(
 		compositeRouteRepo,
 		compositeResolver,
 		channelCacheInvalidator,
+		billingService,
 		userPlatformQuotaRepo,
 	)
 	AttachTLSFingerprintProfileService(svc, tlsFPProfileService)

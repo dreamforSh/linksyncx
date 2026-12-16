@@ -26,6 +26,7 @@ var monitorProviders = map[string]struct{}{
 	MonitorProviderMiniMax:     {},
 	MonitorProviderOpenCodeGo:  {},
 	MonitorProviderCommandCode: {},
+	MonitorProviderOllamaCloud: {},
 }
 
 // probeCapableProviders 支持通用 adapter 或账号原生探活（probe / quota_probe）的 provider。
@@ -44,6 +45,8 @@ var probeCapableProviders = map[string]struct{}{
 	MonitorProviderMiniMax:     {},
 	MonitorProviderOpenCodeGo:  {},
 	MonitorProviderCommandCode: {},
+	// ollama_cloud 官方提供 OpenAI 兼容 /v1/chat/completions，可真实探活。
+	MonitorProviderOllamaCloud: {},
 }
 
 // validateProvider 校验 provider 字符串。
@@ -233,6 +236,11 @@ func monitorAccountQuotaCapability(account *Account) error {
 		// 额度端点只对 OpenCode Go 订阅、官方主机的 Command Code API Key 开放
 		// （与 validateCodingPlanAccount 一致），Zen / 自定义中转运行期必然失败。
 		if account.GetCodingPlanProvider() != account.Platform {
+			return ErrChannelMonitorAccountNotSupportable
+		}
+		return nil
+	case PlatformOllamaCloud:
+		if ollamaCloudUsageEligibilityReason(account) != "" {
 			return ErrChannelMonitorAccountNotSupportable
 		}
 		return nil

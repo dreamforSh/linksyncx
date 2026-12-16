@@ -14,7 +14,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 )
 
 // Forward 转发 Claude 协议请求（Claude → Gemini 转换）
@@ -35,8 +34,7 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 }
 
 func (s *AntigravityGatewayService) forwardClaude(ctx context.Context, c *gin.Context, account *Account, body []byte, isStickySession bool) (*ForwardResult, error) {
-	if account.Type == AccountTypeUpstream ||
-		(account.Type == AccountTypeAPIKey && isAntigravityGeminiRelay(ctx, account, gjson.GetBytes(body, "model").String())) {
+	if account.Type == AccountTypeUpstream {
 		return s.ForwardUpstream(ctx, c, account, body)
 	}
 	beginUpstreamResponseModelObservation(c)

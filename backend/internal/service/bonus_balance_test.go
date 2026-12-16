@@ -216,7 +216,8 @@ func TestGeneralBalanceCostExcludesBonus(t *testing.T) {
 	require.Zero(t, generalBalanceCost(p, &UsageBillingApplyResult{BonusCost: 1.5}))
 
 	newBalance := 2.0
-	require.InDelta(t, 3.0, resolveOldBalance(p, &UsageBillingApplyResult{NewBalance: &newBalance, BonusCost: 0.5}), 1e-12)
+	oldBalance, _ := resolveBalanceTransition(p, &UsageBillingApplyResult{NewBalance: &newBalance, BonusCost: 0.5})
+	require.InDelta(t, 3.0, oldBalance, 1e-12)
 }
 
 func TestSyncBalanceCacheAfterDeduction_SkipsWhenFullyPaidByBonus(t *testing.T) {

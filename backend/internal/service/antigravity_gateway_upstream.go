@@ -46,13 +46,6 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 		return nil, fmt.Errorf("missing model")
 	}
 	originalModel := claudeReq.Model
-	if isAntigravityGeminiRelay(ctx, account, originalModel) {
-		return s.forwardGeminiRelay(ctx, c, account, antigravityCompatRequest{
-			protocol: antigravityCompatMessages, claudeBody: body, originalModel: originalModel,
-			thinking: claudeReq.Thinking, outputConfig: claudeReq.OutputConfig,
-			clientStream: claudeReq.Stream, startTime: startTime,
-		})
-	}
 	var effort *string
 	if claudeReq.OutputConfig != nil {
 		effort = &claudeReq.OutputConfig.Effort

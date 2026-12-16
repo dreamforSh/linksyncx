@@ -398,7 +398,7 @@ func TestRawChatStreamIdleLimitIsCodeBuddyOnly(t *testing.T) {
 		<-fed
 	})
 	cfg := rawChatCompletionsTestConfig()
-	cfg.Gateway.StreamDataIntervalTimeout = 1
+	cfg.Gateway.StreamDataIntervalTimeout = 0
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},

@@ -103,6 +103,7 @@ type AntigravityAccountSwitchError struct {
 	StatusCode      int
 	ResponseHeaders http.Header
 	ResponseBody    []byte
+	upstream429     *UpstreamFailoverError
 }
 
 func (e *AntigravityAccountSwitchError) Error() string {
@@ -113,6 +114,11 @@ func (e *AntigravityAccountSwitchError) Error() string {
 // toFailoverError 保留上游响应，并显式标记软保持或硬换号，避免硬换号的 503 再被当作软故障。
 // 没有上游响应的预检查信号沿用 429（软保持）或 503（硬换号）。
 func (e *AntigravityAccountSwitchError) toFailoverError() *UpstreamFailoverError {
+	if e.upstream429 != nil && !e.SoftHold {
+		out := *e.upstream429
+		out.StickyHoldHard = true
+		return &out
+	}
 	statusCode := e.StatusCode
 	headers := e.ResponseHeaders.Clone()
 	soft := e.SoftHold && classifyAntigravity429(e.ResponseBody) != antigravity429QuotaExhausted
@@ -139,6 +145,10 @@ func (e *AntigravityAccountSwitchError) toFailoverError() *UpstreamFailoverError
 	}
 }
 
+func (e *AntigravityAccountSwitchError) failoverError() *UpstreamFailoverError {
+	return e.toFailoverError()
+}
+
 // IsAntigravityAccountSwitchError 检查错误是否为账号切换信号
 func IsAntigravityAccountSwitchError(err error) (*AntigravityAccountSwitchError, bool) {
 	var switchErr *AntigravityAccountSwitchError
@@ -156,20 +166,18 @@ func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr
 	if !ok {
 		return nil
 	}
+	failover := switchErr.failoverError()
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		ProxyID:            opsUpstreamProxyID(account),
 		ProxyName:          opsUpstreamProxyName(account),
 		Platform:           account.Platform,
 		AccountID:          account.ID,
 		AccountName:        account.Name,
-		UpstreamStatusCode: http.StatusServiceUnavailable,
+		UpstreamStatusCode: failover.StatusCode,
 		Kind:               "failover",
 		Message:            sanitizeUpstreamErrorMessage(retryErr.Error()),
 	})
-	return &UpstreamFailoverError{
-		StatusCode:        http.StatusServiceUnavailable,
-		ForceCacheBilling: switchErr.IsStickySession,
-	}
+	return failover
 }
 
 // PromptTooLongError 表示上游明确返回 prompt too long
@@ -342,6 +350,9 @@ func (s *AntigravityGatewayService) handleAntigravityModelRateLimitBeforePolicy(
 		rateLimitDuration = antigravityDefaultRateLimitDuration
 	}
 	resetAt := time.Now().Add(rateLimitDuration)
+	if retryAt := antigravity429RetryAt(statusCode, headers, respBody); retryAt.After(resetAt) {
+		resetAt = retryAt
+	}
 	if !s.setAntigravityModelRateLimits(p.ctx, p.accountRepo, p.account, modelName, p.prefix, statusCode, resetAt, false, antigravityModelRateLimitReason(respBody)) {
 		return false
 	}

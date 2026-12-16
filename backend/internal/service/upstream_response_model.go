@@ -320,9 +320,12 @@ func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
 	if !strings.Contains(sentModel, "-") && perplexity.ModelsMatch(sentModel, responseModel) {
 		return true
 	}
-	// Antigravity 的 Claude / Gemini 思考档位变体（gemini-4-hydrogen-xhigh、gemini-4-hydrogen-tiered-high）
-	// 在响应 modelVersion 里只报裸模型名；档位后缀不是模型差异。
-	if antigravityThinkingVariantMatchesBase(sentModel, responseModel) {
+
+	// Gemini thinking-tier IDs (gemini-4-neon-high, gemini-3.8-flash-low, ...)
+	// select the reasoning level by name, but Antigravity reports the base
+	// model in modelVersion (gemini-4-neon). Treat that exact base declaration
+	// as the same model for auditing only; raw names stay recorded.
+	if isGeminiThinkingTierBaseResponse(sentModel, responseModel) {
 		return true
 	}
 	// xAI reports the runtime build ID for these supported public aliases.
@@ -332,18 +335,30 @@ func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
 	return sentGrokModel != "" && sentGrokModel == canonicalGrokBuildRuntimeModel(responseModel)
 }
 
-func antigravityThinkingVariantMatchesBase(sentModel, responseModel string) bool {
-	responseModel = strings.TrimPrefix(strings.TrimSpace(responseModel), "models/")
-	current := sentModel
-	for range 3 {
-		variant, ok := antigravity.SplitThinkingVariant(current)
-		if !ok {
+// isGeminiThinkingTierBaseResponse reports whether responseModel is the base
+// model (or -tiered family base) of the Gemini thinking-tier variant sentModel.
+// Only the direction "sent tier variant -> reported base" is accepted: a
+// different tier (gemini-4-neon-high -> gemini-4-neon-low), a different family,
+// or a suffixed response for a bare request still count as mismatches.
+func isGeminiThinkingTierBaseResponse(sentModel, responseModel string) bool {
+	sent := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sentModel)), "models/")
+	response := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(responseModel)), "models/")
+	if variant, ok := antigravity.SplitThinkingVariant(sent); ok && antigravity.IsClaudeThinkingTierBase(variant.BaseModel) {
+		return response == strings.ToLower(variant.BaseModel)
+	}
+	if !strings.HasPrefix(sent, "gemini-") {
+		return false
+	}
+	current := sent
+	for range 2 {
+		base, ok := trimGeminiThinkingTierSuffix(current)
+		if !ok || base == "gemini" {
 			return false
 		}
-		if strings.EqualFold(variant.BaseModel, responseModel) {
+		if response == base {
 			return true
 		}
-		current = variant.BaseModel
+		current = base
 	}
 	return false
 }

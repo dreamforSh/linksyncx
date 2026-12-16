@@ -102,6 +102,9 @@ var migrationChecksumCompatibilityRules = map[string]migrationChecksumCompatibil
 	// LinkSyncX extends the list so existing fork DBs with perplexity/codebuddy/command_code
 	// rows can upgrade. DBs migrated from upstream sub2api keep the upstream checksum.
 	"241_add_typesafe_platform.sql": newMigrationChecksumCompatibilityRule("c7657c15cba93327a7c1a405d4898b388b14172ceb0641b5cd733751bc2c8b3b", "419fceaa3e6f1bd089a454fda30b9d343a83fff75ad3b6dffdc44287bf99d171"),
+	// 243 (upstream sub2api) recreated the channel monitor provider CHECK without fork providers;
+	// LinkSyncX extends the list so existing fork DBs with perplexity/command_code monitors can upgrade.
+	"243_ollama_cloud_channel_monitor_provider.sql": newMigrationChecksumCompatibilityRule("64e2b64ea4c39b10f82bb1a282d60ad5025777b99b9aca7bd078ef413ade63de", "71bbc7247112b678a35bfd10b21cbbe8f1e28bfd5053ebe9d723f268fc312a9e"),
 }
 
 // ApplyMigrations 将嵌入的 SQL 迁移文件应用到指定的数据库。

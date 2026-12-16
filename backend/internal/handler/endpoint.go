@@ -15,13 +15,13 @@ import (
 // ──────────────────────────────────────────────────────────
 
 const (
-	EndpointMessages             = service.EndpointMessages
+	EndpointMessages             = "/v1/messages"
 	EndpointSystemOne            = "/v1/systemone"
-	EndpointChatCompletions      = service.EndpointChatCompletions
+	EndpointChatCompletions      = "/v1/chat/completions"
 	EndpointEmbeddings           = "/v1/embeddings"
 	EndpointAlphaSearch          = "/v1/alpha/search"
-	EndpointResponses            = service.EndpointResponses
-	EndpointResponsesCompact     = service.EndpointResponsesCompact
+	EndpointResponses            = "/v1/responses"
+	EndpointResponsesCompact     = "/v1/responses/compact"
 	EndpointResponsesInputTokens = "/v1/responses/input_tokens"
 	EndpointImagesGenerations    = "/v1/images/generations"
 	EndpointImagesEdits          = "/v1/images/edits"
@@ -31,17 +31,16 @@ const (
 	EndpointVideosExtensions     = "/v1/videos/extensions"
 	EndpointVideos               = "/v1/videos"
 	EndpointSeedanceTasks        = "/api/v3/contents/generations/tasks"
-	EndpointGeminiModels         = service.EndpointGeminiModels
+	EndpointGeminiModels         = "/v1beta/models"
 	EndpointGeminiCachedContents = "/v1beta/cachedContents"
 )
 
-const EndpointAntigravityGenerateContent = service.EndpointAntigravityGenerateContent
+const EndpointAntigravityGenerateContent = "/v1internal:streamGenerateContent"
 
 // gin.Context keys used by the middleware and helpers below.
 const (
 	ctxKeyInboundEndpoint        = "_gateway_inbound_endpoint"
 	ctxKeyActualUpstreamEndpoint = "_gateway_actual_upstream_endpoint"
-	ctxKeyChannelMappedModel     = "_gateway_channel_mapped_model"
 )
 
 // ──────────────────────────────────────────────────────────
@@ -120,9 +119,6 @@ func NormalizeInboundEndpoint(path string) string {
 		return EndpointResponses
 	case strings.Contains(path, EndpointGeminiModels):
 		return EndpointGeminiModels
-	case strings.Contains(path, "/v1internal:"):
-		// /antigravity/v1internal:streamGenerateContent → /v1internal:streamGenerateContent
-		return path[strings.Index(path, "/v1internal:"):]
 	case strings.Contains(path, EndpointGeminiCachedContents):
 		return EndpointGeminiCachedContents
 	default:
@@ -203,7 +199,9 @@ func isBareOrSubpathOf(path, root string) bool {
 //     forwarding result consumed by resolveOpenAIUpstreamEndpoint.
 //   - Anthropic  → /v1/messages
 //   - Gemini     → /v1beta/models（显式缓存管理接口保留 /v1beta/cachedContents）
-//   - Antigravity → Gemini by default until the selected model is known.
+//   - Antigravity → /v1/messages (Claude) or gemini (Gemini)
+//   - Antigravity routes may target either Claude or Gemini, so the
+//     inbound endpoint is used to distinguish.
 func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 	inbound = strings.TrimSpace(inbound)
 
@@ -242,7 +240,11 @@ func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 		return EndpointGeminiModels
 
 	case service.PlatformAntigravity:
-		return service.AntigravityRequestEndpoint(inbound)
+		// Antigravity accounts serve both Claude and Gemini.
+		if inbound == EndpointGeminiModels {
+			return EndpointGeminiModels
+		}
+		return EndpointMessages
 	}
 
 	// Unknown platform — fall back to inbound.
@@ -325,11 +327,24 @@ func GetInboundEndpoint(c *gin.Context) string {
 // GetUpstreamEndpoint derives the upstream endpoint from the context
 // and the account platform. Handlers call this after scheduling an
 // account, passing account.Platform.
+//
+// 优先级：真实出站记录 > 平台运行时端点 > 入站推导兜底。
+// 显式记录的端点（service.SetOpsUpstreamEndpoint，由实际 forwarder 在发送前
+// 写入）优先于任何 group/platform 推导——即使 group 平台是 composite；
+// 仅在没有任何实际出站记录时才回退到 DeriveUpstreamEndpoint，且推导值只是
+// 兜底，不代表真实出站。
 func GetUpstreamEndpoint(c *gin.Context, platform string) string {
+	// 实际 forwarder 在发送前写入的端点拥有最高优先级，对所有平台生效
+	// （含 composite 组与 api_protocol adaptive 的真实 path）。
+	if endpoint := service.GetOpsUpstreamEndpoint(c); endpoint != "" {
+		return endpoint
+	}
 	// OpenAI 转发服务维护独立的运行时端点上下文，覆盖普通入站推导。
 	// 这对 force_chat_completions 的错误路径尤为重要：此时可能没有
 	// ForwardResult，不能把入站 /v1/responses 误报成上游端点。
-	if platform == service.PlatformOpenAI || platform == service.PlatformGrok || platform == service.PlatformPerplexity || service.IsMultiProtocolAPIKeyProvider(platform) {
+	// composite 组经 OpenAI handler 转发兼容池账号时同样适用：此时
+	// group 平台是 composite，若不读取该记录会错误回退到入站推导。
+	if platform == service.PlatformOpenAI || platform == service.PlatformGrok || platform == service.PlatformPerplexity || platform == service.PlatformComposite || service.IsMultiProtocolAPIKeyProvider(platform) {
 		if endpoint := service.GetActualOpenAIUpstreamEndpoint(c); endpoint != "" {
 			return endpoint
 		}
@@ -342,14 +357,6 @@ func GetUpstreamEndpoint(c *gin.Context, platform string) string {
 		}
 	}
 	inbound := GetInboundEndpoint(c)
-	if platform == service.PlatformAntigravity && c != nil {
-		var compositeModel string
-		if c.Request != nil {
-			compositeModel, _ = service.ResolvedUpstreamModelFromContext(c.Request.Context())
-		}
-		return service.AntigravityRequestEndpoint(inbound,
-			c.GetString(opsUpstreamModelKey), c.GetString(ctxKeyChannelMappedModel), compositeModel, c.GetString(opsModelKey))
-	}
 	rawPath := ""
 	if c != nil && c.Request != nil && c.Request.URL != nil {
 		rawPath = c.Request.URL.Path
@@ -360,60 +367,6 @@ func GetUpstreamEndpoint(c *gin.Context, platform string) string {
 func setActualUpstreamEndpoint(c *gin.Context, endpoint string) {
 	if c != nil {
 		c.Set(ctxKeyActualUpstreamEndpoint, strings.TrimSpace(endpoint))
-	}
-}
-
-// A channel alias is known before scheduling and survives account retries.
-// Keep it separate from the model actually sent by an individual attempt.
-func rememberChannelRouteModel(c *gin.Context, mapping service.ChannelMappingResult) {
-	if mapping.Mapped {
-		c.Set(ctxKeyChannelMappedModel, mapping.MappedModel)
-	}
-}
-
-// Text endpoints describe the selected model's protocol. OAuth transports
-// both over v1internal, whereas relays call the public endpoints directly.
-// mappedModel is final and must not be mapped a second time.
-func antigravityTextUpstreamEndpoint(c *gin.Context, account *service.Account, mappedModel string) string {
-	if account == nil || account.Platform != service.PlatformAntigravity {
-		return ""
-	}
-	if shouldUseAntigravityCompat(account) && service.IsAntigravityV1InternalWire(c) {
-		return EndpointAntigravityGenerateContent
-	}
-	if endpoint := service.AntigravityModelEndpoint(mappedModel); endpoint != "" {
-		return endpoint
-	}
-	if account.Type == service.AccountTypeUpstream || account.Type == service.AccountTypeAPIKey {
-		return EndpointMessages
-	}
-	if shouldUseAntigravityCompat(account) {
-		return EndpointGeminiModels
-	}
-	return ""
-}
-
-// Record the selected route before sending so failures without a response
-// are attributed to this attempt, including after account failover.
-func beginAntigravityTextRoute(c *gin.Context, account *service.Account, model string) string {
-	mapped := service.AntigravityTextModel(c.Request.Context(), account, model)
-	endpoint := antigravityTextUpstreamEndpoint(c, account, mapped)
-	setActualUpstreamEndpoint(c, endpoint)
-	if mapped != "" {
-		service.SetOpsUpstreamModel(c, mapped)
-	}
-	return endpoint
-}
-
-// The forwarding result includes any tier fallback or model substitution.
-// Apply it before either the complete or interrupted usage path runs.
-func finishAntigravityTextRoute(c *gin.Context, account *service.Account, result *service.ForwardResult) {
-	if account == nil || account.Platform != service.PlatformAntigravity || result == nil || result.UpstreamModel == "" {
-		return
-	}
-	if result.UpstreamModel != c.GetString(service.OpsUpstreamModelKey) {
-		service.SetOpsUpstreamModel(c, result.UpstreamModel)
-		setActualUpstreamEndpoint(c, antigravityTextUpstreamEndpoint(c, account, result.UpstreamModel))
 	}
 }
 

@@ -310,34 +310,6 @@ func TestOpsErrorLoggerMiddleware_DedicatedCyberSessionBlockRecordsExactlyOnce(t
 	require.Equal(t, http.StatusForbidden, job.entry.StatusCode)
 }
 
-func TestOpsErrorLoggerMiddleware_AntigravityEndpointBeforeForward(t *testing.T) {
-	setupOpsErrorLogTestQueue(t, 4)
-	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	for _, tc := range []struct{ request, upstream, want string }{
-		{"gemini-4-carbon", "", EndpointGeminiModels},
-		{"claude-sonnet-4-6", "", EndpointMessages},
-		{"gemini-alias", "claude-opus-5-5-low", EndpointMessages},
-		{"claude-alias", "models/gemini-4-carbon-high", EndpointGeminiModels},
-	} {
-		router := gin.New()
-		router.Use(OpsErrorLoggerMiddleware(ops))
-		router.POST(EndpointResponses, func(c *gin.Context) {
-			c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{Group: &service.Group{Platform: service.PlatformAntigravity}})
-			setOpsRequestContext(c, tc.request, true)
-			setOpsEndpointContext(c, tc.upstream, int16(service.RequestTypeFromLegacy(true, false)))
-			// Scheduling or admission can fail before an account starts forwarding.
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "no available account"}})
-		})
-		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, EndpointResponses, nil))
-		require.Len(t, opsErrorLogQueue, 1)
-		entry := (<-opsErrorLogQueue).entry
-		require.Equal(t, service.PlatformAntigravity, entry.Platform)
-		require.Equal(t, EndpointResponses, entry.InboundEndpoint)
-		require.Equal(t, tc.want, entry.UpstreamEndpoint, tc.request)
-		require.Equal(t, tc.upstream, entry.UpstreamModel)
-	}
-}
-
 func TestOpsErrorLoggerMiddleware_OrdinaryPermissionStillRecords(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 2)
 	gin.SetMode(gin.TestMode)
@@ -778,16 +750,6 @@ func TestLogOpsStreamError_RecordsOneFailurePerWebSocketTurn(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, first.entry.StatusCode)
 	require.Equal(t, "turn two failed", second.entry.ErrorMessage)
 	require.Equal(t, http.StatusForbidden, second.entry.StatusCode)
-}
-
-func TestLogOpsStreamError_AntigravityTurnEndpoint(t *testing.T) {
-	entry := &service.OpsInsertErrorLogInput{
-		Platform: service.PlatformAntigravity, InboundEndpoint: EndpointResponses,
-		UpstreamModel: "claude-sonnet-4-6", UpstreamEndpoint: EndpointMessages,
-	}
-	applyOpsStreamErrorSnapshot(entry, service.OpsStreamError{Turn: 1, UpstreamModel: "gemini-4-carbon"})
-	require.Equal(t, EndpointGeminiModels, entry.UpstreamEndpoint)
-	require.Equal(t, EndpointResponses, entry.InboundEndpoint)
 }
 
 func TestIsKnownOpsErrorType(t *testing.T) {

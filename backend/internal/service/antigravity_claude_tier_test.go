@@ -47,7 +47,7 @@ func TestAntigravityClaudeTierRouting(t *testing.T) {
 	acc.Credentials["model_mapping"] = map[string]any{"claude-*": "claude-sonnet-4-6"}
 	require.Equal(t, "claude-sonnet-4-6", s.getMappedModelForThinkingLevel(acc, opus, "low"))
 	acc.Credentials["model_mapping"] = map[string]any{"gemini-alias": opus}
-	require.Equal(t, opus+"-high", AntigravityTextModel(t.Context(), acc, "gemini-alias"))
+	require.Equal(t, opus+"-high", s.getMappedModelForThinkingLevel(acc, "gemini-alias", ""))
 	require.Equal(t, opus+"-low", s.getMappedModelForThinkingLevel(acc, "gemini-alias", "low"))
 }
 

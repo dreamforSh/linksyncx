@@ -459,13 +459,13 @@ func (s *GatewayService) selectBoundClaudeAccount(ctx context.Context, stickyAcc
 		if s.cache != nil {
 			_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(env.groupID), env.sessionHash, s.stickySessionTTLForAccount(account))
 		}
-		selection, selErr := s.newSelectionResult(ctx, account, true, result.ReleaseFunc, nil)
+		selection, selErr := s.newSelectionResult(ctx, env.groupID, account, true, result.ReleaseFunc, nil)
 		return selection, selErr, true
 	}
 	if s.concurrencyService != nil {
 		if waiting, _ := s.concurrencyService.GetAccountWaitingCount(ctx, account.ID); waiting < env.cfg.maxWaiting {
 			env.registerSession(account)
-			selection, selErr := s.newSelectionResult(ctx, account, false, nil, &AccountWaitPlan{
+			selection, selErr := s.newSelectionResult(ctx, env.groupID, account, false, nil, &AccountWaitPlan{
 				AccountID:      account.ID,
 				MaxConcurrency: account.Concurrency,
 				Timeout:        env.cfg.waitTimeout,

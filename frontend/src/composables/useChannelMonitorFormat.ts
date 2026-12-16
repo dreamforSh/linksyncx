@@ -25,6 +25,7 @@ import {
   PROVIDER_MINIMAX,
   PROVIDER_OPENCODE_GO,
   PROVIDER_COMMAND_CODE,
+  PROVIDER_OLLAMA_CLOUD,
   PLATFORM_CODEBUDDY,
   PROVIDERS,
   STATUS_OPERATIONAL,
@@ -110,7 +111,7 @@ export function useChannelMonitorFormat() {
       case PROVIDER_GROK:
         return 'bg-zinc-100 text-zinc-700 dark:bg-zinc-500/15 dark:text-zinc-300'
       // 配色与 utils/platformColors.ts 的平台色对齐：antigravity=purple /
-      // kimi=pink / zhipu=indigo / deepseek=teal。
+      // kimi=pink / zhipu=indigo / deepseek=teal / ollama_cloud=stone。
       case PROVIDER_ANTIGRAVITY:
         return 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
       case PROVIDER_KIMI:
@@ -126,6 +127,8 @@ export function useChannelMonitorFormat() {
         return 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
       case PROVIDER_COMMAND_CODE:
         return 'bg-slate-100 text-slate-800 dark:bg-slate-500/15 dark:text-slate-300'
+      case PROVIDER_OLLAMA_CLOUD:
+        return 'bg-stone-100 text-stone-700 dark:bg-stone-500/15 dark:text-stone-300'
       case PLATFORM_CODEBUDDY:
         return 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
       default:
@@ -201,6 +204,10 @@ export function useChannelMonitorFormat() {
         return active
           ? 'border-slate-500 bg-slate-50 text-slate-800 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-400'
           : 'border-gray-200 bg-white text-gray-600 hover:border-slate-300 hover:text-slate-700 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-400 dark:hover:border-slate-500/50'
+      case PROVIDER_OLLAMA_CLOUD:
+        return active
+          ? 'border-stone-500 bg-stone-50 text-stone-700 dark:bg-stone-500/15 dark:text-stone-300 dark:border-stone-400'
+          : 'border-gray-200 bg-white text-gray-600 hover:border-stone-300 hover:text-stone-700 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-400 dark:hover:border-stone-500/50'
       default:
         return active
           ? 'border-gray-400 bg-gray-50 text-gray-700 dark:border-dark-500 dark:bg-dark-700 dark:text-gray-200'
@@ -288,10 +295,12 @@ export function providerGradient(provider: string): string {
       return 'bg-gradient-to-br from-teal-50 to-teal-100 dark:from-teal-500/10 dark:to-teal-500/20'
     case PROVIDER_MINIMAX:
       return 'bg-gradient-to-br from-rose-50 to-rose-100 dark:from-rose-500/10 dark:to-rose-500/20'
-      case PROVIDER_OPENCODE_GO:
-        return 'bg-gradient-to-br from-amber-50 to-amber-100 dark:from-amber-500/10 dark:to-amber-500/20'
-      case PROVIDER_COMMAND_CODE:
-        return 'bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-500/10 dark:to-slate-500/20'
+    case PROVIDER_OPENCODE_GO:
+      return 'bg-gradient-to-br from-amber-50 to-amber-100 dark:from-amber-500/10 dark:to-amber-500/20'
+    case PROVIDER_COMMAND_CODE:
+      return 'bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-500/10 dark:to-slate-500/20'
+    case PROVIDER_OLLAMA_CLOUD:
+      return 'bg-gradient-to-br from-stone-50 to-stone-200 dark:from-stone-500/10 dark:to-stone-500/20'
     case PLATFORM_CODEBUDDY:
       return 'bg-gradient-to-br from-violet-50 to-violet-100 dark:from-violet-500/10 dark:to-violet-500/20'
     default:

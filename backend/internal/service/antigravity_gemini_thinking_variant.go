@@ -26,6 +26,11 @@ import (
 //     避免 404 "Requested entity was not found."；
 //  3. 显式自定义映射（裸名或变体本身在 credentials.model_mapping 中被重映射）始终优先。
 
+// geminiThinkingTierSuffixes 是 Gemini 模型 ID 上表示思考档位的全部后缀（统一小写）。
+// Antigravity 目录除 -low/-medium/-high/-tiered 外还会登记 -xhigh 等档位（如 gemini-4-neon-xhigh），
+// 判断“是否已带档位后缀”、出站是否叠加 thinkingLevel、以及用量审计识别档位变体都以此为准。
+var geminiThinkingTierSuffixes = []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-tiered"}
+
 const (
 	geminiThinkingBudgetLowMax    = 1024
 	geminiThinkingBudgetMediumMax = 8192
@@ -46,6 +51,25 @@ type geminiThinkingIntent struct {
 // 时落到 -low，而不是直接跳到 -high。
 func geminiThinkingVariantOrder(preferred string) []string {
 	return antigravity.GeminiThinkingVariantFallbackOrder(preferred)
+}
+
+// hasGeminiThinkingVariantSuffix 判断模型名是否已经带了思考深度后缀。
+// 已带后缀（包括 -xhigh）的模型名不再参与裸名变体解析，直接走常规映射。
+func hasGeminiThinkingVariantSuffix(model string) bool {
+	_, ok := trimGeminiThinkingTierSuffix(model)
+	return ok
+}
+
+// trimGeminiThinkingTierSuffix 去掉 Gemini 模型 ID 末尾的思考档位后缀，返回 (基础模型名, 是否带后缀)。
+// 比较不区分大小写，返回的基础模型名保留原始大小写；去掉后缀后为空的名字不视为档位变体。
+func trimGeminiThinkingTierSuffix(model string) (string, bool) {
+	lower := strings.ToLower(model)
+	for _, suffix := range geminiThinkingTierSuffixes {
+		if strings.HasSuffix(lower, suffix) && len(model) > len(suffix) {
+			return model[:len(model)-len(suffix)], true
+		}
+	}
+	return model, false
 }
 
 // geminiThinkingLevelFromBody 从 Gemini 原生请求体零反序列化提取用于挑选上游变体的思考档位

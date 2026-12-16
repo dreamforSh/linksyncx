@@ -21,10 +21,11 @@ const (
 	forbiddenTypeForbidden  = "forbidden"
 
 	// 机器可读的错误码
-	errorCodeForbidden       = "forbidden"
-	errorCodeUnauthenticated = "unauthenticated"
-	errorCodeRateLimited     = "rate_limited"
-	errorCodeNetworkError    = "network_error"
+	errorCodeForbidden          = "forbidden"
+	errorCodeUnauthenticated    = "unauthenticated"
+	errorCodeAccessTokenExpired = "access_token_expired"
+	errorCodeRateLimited        = "rate_limited"
+	errorCodeNetworkError       = "network_error"
 )
 
 // AntigravityQuotaFetcher 从 Antigravity API 获取额度
@@ -112,8 +113,11 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 			}, nil
 		}
 		// 双跑：旧模型接口失败时，摘要里仍可能有带剩余比例的分组。
-		if info := f.usageInfoFromQuotaSummary(ctx, client, accessToken, projectID); info != nil {
-			return &QuotaResult{UsageInfo: info}, nil
+		// 401/429 表明当前凭据已被拒绝或限流，不再用同一 token 重复请求摘要接口。
+		if !isAntigravityQuotaAuthOrRateLimitError(err) {
+			if info := f.usageInfoFromQuotaSummary(ctx, client, accessToken, projectID); info != nil {
+				return &QuotaResult{UsageInfo: info}, nil
+			}
 		}
 		return nil, err
 	}
@@ -360,4 +364,12 @@ func resolveAntigravityQuotaBaseURLs(account *Account) ([]string, bool) {
 		}
 	}
 	return ordered, fallbackOnAuthError
+}
+
+func isAntigravityQuotaAuthOrRateLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "(HTTP 401)") || strings.Contains(msg, "(HTTP 429)")
 }

@@ -165,7 +165,7 @@ func prepareNativeOpenAIInputTokensCountRequest(body []byte, account *Account) (
 // 转发上游只会命中不存在的端点（还可能带着客户端 UA、空 base_url 时落到 OpenAI
 // 官方地址），错误再流入账号处置逻辑误伤整账号，因此一律本地估算。
 func shouldEstimateOpenAIInputTokensLocally(account *Account) bool {
-	if account == nil || !account.IsOpenAI() || account.Type == AccountTypeUpstream {
+	if account == nil || !account.IsOpenAI() || account.RoutesProtocolByInbound() || account.Type == AccountTypeUpstream {
 		return true
 	}
 	if account.Type != AccountTypeAPIKey {
@@ -286,10 +286,10 @@ func (s *OpenAIGatewayService) ForwardCountTokensAsAnthropic(
 	// count_tokens 为 "Anthropic only"，Kimi/智谱亦无任何文档承诺。转发上游
 	// 只会常态 404，且错误还会流入账号处置逻辑误伤整账号调度；Claude Code
 	// 高频调用此端点，本地 tiktoken 估算是与 Grok 一致的既有方案。
-	// Command Code Provider API、CodeBuddy 同样没有 count_tokens 端点。
+	// Ollama Cloud / Command Code / CodeBuddy 同样没有 /v1/messages/count_tokens 端点。
 	// 按白名单判定：只有 OpenAI 平台账号桥接到 /responses/input_tokens；
-	// Grok（路由层已分流到 GrokCountTokens）、Perplexity 等其他平台即使被
-	// 路由到这里，也本地估算而不是把凭据发往 OpenAI 专有端点。
+	// Grok（单目标已在路由层分流到 GrokCountTokens，兼容族账号池仍可能命中）、
+	// Perplexity 等其他平台即使被路由到这里，也本地估算而不是把凭据发往 OpenAI 专有端点。
 	if !account.IsOpenAI() {
 		estimated, err := estimateAnthropicCountTokensLocally(body)
 		if err != nil {

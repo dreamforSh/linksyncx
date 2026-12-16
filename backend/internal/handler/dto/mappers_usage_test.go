@@ -151,24 +151,6 @@ func TestUsageLogFromService_IncludesServiceTierForUserAndAdmin(t *testing.T) {
 	require.InDelta(t, 1.5, *adminDTO.AccountRateMultiplier, 1e-12)
 }
 
-func TestUsageLogFromServiceAdmin_AntigravityEndpoint(t *testing.T) {
-	inbound, transport := "/v1/responses", "/v1internal:streamGenerateContent"
-	log := &service.UsageLog{
-		InboundEndpoint: &inbound, UpstreamEndpoint: &transport, Model: "gemini-4-carbon",
-		Account: &service.Account{Platform: service.PlatformAntigravity},
-	}
-	require.Equal(t, "/v1beta/models", *UsageLogFromServiceAdmin(log).UpstreamEndpoint)
-	require.Nil(t, UsageLogFromService(log).UpstreamEndpoint)
-	claude := "claude-sonnet-4-6"
-	log.UpstreamModel = &claude
-	require.Equal(t, "/v1/messages", *UsageLogFromServiceAdmin(log).UpstreamEndpoint)
-	require.Equal(t, "/v1internal:streamGenerateContent", *log.UpstreamEndpoint)
-	log.Account = nil
-	require.Equal(t, "/v1/messages", *UsageLogFromServiceAdmin(log).UpstreamEndpoint)
-	log.InboundEndpoint = &transport
-	require.Equal(t, transport, *UsageLogFromServiceAdmin(log).UpstreamEndpoint)
-}
-
 func TestUsageLogFromService_UsesRequestedModelAndKeepsUpstreamAdminOnly(t *testing.T) {
 	t.Parallel()
 
