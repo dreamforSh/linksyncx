@@ -4,7 +4,7 @@
 
 # Sub2API
 
-[![Go](https://img.shields.io/badge/Go-1.27.3-00ADD8.svg)](https://golang.org/)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7+-DC382D.svg)](https://redis.io/)
@@ -217,7 +217,7 @@ Community projects that extend or integrate with Sub2API:
 
 | Component | Technology |
 |-----------|------------|
-| Backend | Go 1.27.3, Gin, Ent |
+| Backend | Go 1.27.5, Gin, Ent |
 | Frontend | Vue 3.4+, Vite 5+, TailwindCSS |
 | Database | PostgreSQL 15+ |
 | Cache/Queue | Redis 7+ |
@@ -800,7 +800,7 @@ The Grok OAuth flow uses PKCE and does not require committing private secrets. T
 | `XAI_OAUTH_AUTHORIZE_URL` | `https://auth.x.ai/oauth2/authorize` |
 | `XAI_OAUTH_TOKEN_URL` | `https://auth.x.ai/oauth2/token` |
 | `XAI_BASE_URL` | `https://api.x.ai/v1`; runtime-diagnostics override (account `base_url` controls request forwarding) |
-| `XAI_GROK_CLI_VERSION` | Unset by default (the binary pins Grok Build `1.0.98`); optional override for the client version sent to `cli-chat-proxy.grok.com`. Overrides below the proxy's floor (`1.0.13`) or that are not plain semver are ignored |
+| `XAI_GROK_CLI_VERSION` | Unset by default (the binary pins Grok Build `1.0.112`); optional override for the client version sent to `cli-chat-proxy.grok.com`. Overrides below the proxy's floor (`1.0.13`) or that are not plain semver are ignored |
 
 xAI raises the lowest Grok CLI version that `cli-chat-proxy.grok.com` accepts without notice. Below it, the proxy answers inference with HTTP 426 ("Your Grok CLI version (…) is outdated") while `/v1/models` keeps working. The gateway logs `grok_cli_version_outdated` with the required version and does not cool down or disable accounts for it. To recover without a release, set `XAI_GROK_CLI_VERSION` to the current stable version from `https://x.ai/cli/stable` and restart.
 

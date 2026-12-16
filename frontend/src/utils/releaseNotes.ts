@@ -45,6 +45,7 @@ export function renderReleaseNotes(markdown: string | null | undefined): string 
     FORBID_ATTR: ['style', 'srcset'],
     RETURN_DOM_FRAGMENT: true
   })
+  if (!fragment) return ''
 
   fragment.querySelectorAll('a').forEach((anchor) => {
     const href = anchor.getAttribute('href') ?? ''
