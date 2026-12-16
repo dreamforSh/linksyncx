@@ -143,8 +143,8 @@ func TestDeriveUpstreamEndpoint(t *testing.T) {
 		{"grok video generations", EndpointVideosGenerations, "/v1/videos/generations", service.PlatformGrok, EndpointVideosGenerations},
 		{"grok video status", EndpointVideos, "/videos/req_123", service.PlatformGrok, EndpointVideos},
 
-		// Antigravity — generation defaults to native OAuth.
-		{"antigravity claude", EndpointMessages, "/antigravity/v1/messages", service.PlatformAntigravity, EndpointAntigravityGenerateContent},
+		// Before model resolution, a Messages client can still target Gemini.
+		{"antigravity messages", EndpointMessages, "/antigravity/v1/messages", service.PlatformAntigravity, EndpointGeminiModels},
 		{"antigravity gemini", EndpointGeminiModels, "/antigravity/v1beta/models", service.PlatformAntigravity, EndpointGeminiModels},
 
 		// Unknown platform — passthrough.
@@ -188,9 +188,9 @@ func TestGetUpstreamEndpointPrefersRuntimeOverride(t *testing.T) {
 	setActualUpstreamEndpoint(c, EndpointMessages)
 	require.Equal(t, EndpointMessages, GetUpstreamEndpoint(c, service.PlatformAntigravity))
 
-	// 清空覆盖后回到推导：OpenAI 格式入站的主路径是 OAuth 兼容层的原生 v1internal。
+	// 尚无模型可供推导时，OAuth 兼容层默认使用 Gemini 协议。
 	setActualUpstreamEndpoint(c, "")
-	require.Equal(t, EndpointAntigravityGenerateContent, GetUpstreamEndpoint(c, service.PlatformAntigravity))
+	require.Equal(t, EndpointGeminiModels, GetUpstreamEndpoint(c, service.PlatformAntigravity))
 }
 
 func TestGetUpstreamEndpointUsesOpenAIRuntimeOverride(t *testing.T) {
@@ -493,13 +493,37 @@ func TestAntigravityTextEndpointAfterMapping(t *testing.T) {
 	}
 }
 
+func TestAntigravityEndpointBeforeAccountSelectionAndOnRetry(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, EndpointResponses, nil)
+	c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), service.CompositeRouteDecision{
+		Matched: true, TargetPlatform: service.PlatformAntigravity, UpstreamModel: "claude-sonnet-4-6",
+	}))
+	setOpsRequestContext(c, "gemini-alias", true)
+	require.Equal(t, EndpointMessages, GetUpstreamEndpoint(c, service.PlatformAntigravity))
+	rememberChannelRouteModel(c, service.ChannelMappingResult{Mapped: true, MappedModel: "gemini-4-carbon"})
+	require.Equal(t, EndpointGeminiModels, GetUpstreamEndpoint(c, service.PlatformAntigravity))
+	require.Empty(t, c.GetString(opsUpstreamModelKey))
+	setOpsSelectedAccount(c, 1, service.PlatformAntigravity)
+	account := &service.Account{Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth,
+		Credentials: map[string]any{"model_mapping": map[string]any{"gemini-4-carbon": "claude-sonnet-4-6"}}}
+	beginAntigravityTextRoute(c, account, "gemini-4-carbon")
+	require.Equal(t, EndpointMessages, GetUpstreamEndpoint(c, service.PlatformAntigravity))
+	setOpsSelectedAccount(c, 2, service.PlatformAntigravity)
+	require.Empty(t, c.GetString(opsUpstreamModelKey))
+	require.Equal(t, EndpointGeminiModels, GetUpstreamEndpoint(c, service.PlatformAntigravity))
+	require.Equal(t, EndpointResponses, GetInboundEndpoint(c))
+}
+
 func TestDeriveUpstreamEndpointAntigravityWithoutSelectedModel(t *testing.T) {
 	for _, tt := range []struct{ inbound, want string }{
-		{EndpointResponses, EndpointAntigravityGenerateContent},
-		{EndpointChatCompletions, EndpointAntigravityGenerateContent},
+		{EndpointResponses, EndpointGeminiModels},
+		{EndpointResponsesCompact, EndpointGeminiModels},
+		{EndpointChatCompletions, EndpointGeminiModels},
 		{"/v1internal:streamGenerateContent", EndpointAntigravityGenerateContent},
-		{EndpointMessages, EndpointAntigravityGenerateContent},
+		{EndpointMessages, EndpointGeminiModels},
 		{EndpointGeminiModels, EndpointGeminiModels},
+		{EndpointGeminiCachedContents, EndpointGeminiCachedContents},
 	} {
 		require.Equal(t, tt.want, DeriveUpstreamEndpoint(tt.inbound, "", service.PlatformAntigravity), tt.inbound)
 	}

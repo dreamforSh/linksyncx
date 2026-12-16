@@ -1631,6 +1631,9 @@ func applyOpsStreamErrorSnapshot(entry *service.OpsInsertErrorLogInput, streamEr
 		entry.AccountID = &accountID
 	}
 	entry.UpstreamModel = strings.TrimSpace(streamErr.UpstreamModel)
+	if entry.Platform == service.PlatformAntigravity && entry.UpstreamEndpoint != "" && entry.UpstreamModel != "" {
+		entry.UpstreamEndpoint = service.AntigravityRequestEndpoint(entry.InboundEndpoint, entry.UpstreamModel)
+	}
 	entry.UpstreamStatusCode = nil
 	if streamErr.UpstreamStatus > 0 {
 		status := streamErr.UpstreamStatus

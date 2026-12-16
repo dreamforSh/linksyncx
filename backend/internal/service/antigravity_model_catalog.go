@@ -110,11 +110,6 @@ func recordAntigravityAvailableModelsFromQuota(account *Account, resp *antigravi
 	}
 }
 
-func getAntigravityObservedLiveModels(accountID int64) ([]string, uint64) {
-	models, sig := antigravityObservedLiveView(accountID)
-	return append([]string(nil), models...), sig
-}
-
 // Entries are replaced in full under the lock. This view must never be mutated.
 func antigravityObservedLiveView(accountID int64) ([]string, uint64) {
 	if accountID <= 0 {

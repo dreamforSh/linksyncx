@@ -283,6 +283,54 @@ func TestAntigravityTextHandlersRouteByEffectiveModel(t *testing.T) {
 	}
 }
 
+func TestAntigravityOAuthGeminiCarbonEndpoint(t *testing.T) {
+	for _, path := range []string{EndpointResponses, EndpointGeminiModels, EndpointAntigravityGenerateContent} {
+		t.Run(path, func(t *testing.T) {
+			upstream := &antigravityAuditUpstream{}
+			h, key, account, repo := newAntigravityAuditHandler(t, upstream)
+			key.Group.Platform = service.PlatformAntigravity
+			account.Credentials["model_mapping"] = map[string]any{"gemini-4-carbon": "gemini-4-carbon"}
+			body := `{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`
+			want := EndpointGeminiModels
+			switch path {
+			case EndpointResponses:
+				body = `{"model":"gemini-4-carbon","input":"hello","stream":true}`
+			case EndpointAntigravityGenerateContent:
+				body = `{"model":"gemini-4-carbon","request":` + body + `}`
+				want = EndpointAntigravityGenerateContent
+			}
+			c, rec := antigravityAuditContext(t, key, []byte(body))
+			c.Request.URL.Path = path
+			if path == EndpointResponses {
+				h.Responses(c)
+			} else {
+				c.Set(string(middleware.ContextKeyForcePlatform), service.PlatformAntigravity)
+				c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.ForcePlatform, service.PlatformAntigravity))
+				if path == EndpointGeminiModels {
+					const action = "/gemini-4-carbon:streamGenerateContent"
+					c.Request.URL.Path = "/antigravity" + path + action
+					c.Params = gin.Params{{Key: "modelAction", Value: action}}
+					h.GeminiV1BetaModels(c)
+				} else {
+					c.Params = gin.Params{{Key: AntigravityV1InternalActionParam, Value: ":streamGenerateContent"}}
+					h.AntigravityV1Internal(c)
+				}
+			}
+			h.usageRecordWorkerPool.Stop()
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Len(t, upstream.requests, 1)
+			require.True(t, gjson.GetBytes(upstream.requests[0], "request.contents").IsArray())
+			require.Equal(t, "gemini-4-carbon", gjson.GetBytes(upstream.requests[0], "model").String())
+			require.Equal(t, path, GetInboundEndpoint(c))
+			require.Equal(t, want, GetUpstreamEndpoint(c, account.Platform))
+			logs := repo.recorded()
+			require.Len(t, logs, 1)
+			require.Equal(t, &path, logs[0].InboundEndpoint)
+			require.Equal(t, &want, logs[0].UpstreamEndpoint)
+		})
+	}
+}
+
 func TestAntigravityTextPartialUsageKeepsModelEndpoint(t *testing.T) {
 	for _, tc := range []struct{ path, body, model, endpoint string }{
 		{EndpointChatCompletions, `{"model":"alias","stream":true,"messages":[{"role":"user","content":"hi"}]}`, "gemini-2.5-pro", EndpointGeminiModels},

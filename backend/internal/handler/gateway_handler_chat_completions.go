@@ -109,6 +109,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	rememberChannelRouteModel(c, channelMapping)
 
 	// Claude Code only restriction: /v1/chat/completions is never a Claude Code
 	// endpoint. With a fallback group the request continues and account selection
@@ -291,7 +292,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		accountReleaseFunc = wrapReleaseOnDone(c.Request.Context(), accountReleaseFunc)
 
 		if groupPlatform == service.PlatformGemini && account.Platform != service.PlatformGemini &&
-			!(account.Platform == service.PlatformAntigravity && account.IsMixedSchedulingEnabled()) {
+			(account.Platform != service.PlatformAntigravity || !account.IsMixedSchedulingEnabled()) {
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}

@@ -695,6 +695,11 @@ func (s *OpsService) GetErrorLogs(ctx context.Context, filter *OpsErrorLogFilter
 		log.Printf("[Ops] GetErrorLogs failed: %v", err)
 		return nil, err
 	}
+	if result != nil {
+		for _, entry := range result.Errors {
+			entry.normalizeAntigravityEndpoint()
+		}
+	}
 
 	return result, nil
 }
@@ -756,6 +761,9 @@ func (s *OpsService) GetErrorLogByID(ctx context.Context, id int64) (*OpsErrorLo
 			return nil, infraerrors.NotFound("OPS_ERROR_NOT_FOUND", "ops error log not found")
 		}
 		return nil, infraerrors.InternalServer("OPS_ERROR_LOAD_FAILED", "Failed to load ops error log").WithCause(err)
+	}
+	if detail != nil {
+		detail.normalizeAntigravityEndpoint()
 	}
 	if detail != nil && strings.TrimSpace(detail.UpstreamErrors) != "" {
 		if normalized, normalizeErr := normalizeOpsUpstreamErrorsJSON(detail.UpstreamErrors); normalizeErr == nil {

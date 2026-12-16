@@ -15,13 +15,13 @@ import (
 // ──────────────────────────────────────────────────────────
 
 const (
-	EndpointMessages             = "/v1/messages"
+	EndpointMessages             = service.EndpointMessages
 	EndpointSystemOne            = "/v1/systemone"
-	EndpointChatCompletions      = "/v1/chat/completions"
+	EndpointChatCompletions      = service.EndpointChatCompletions
 	EndpointEmbeddings           = "/v1/embeddings"
 	EndpointAlphaSearch          = "/v1/alpha/search"
-	EndpointResponses            = "/v1/responses"
-	EndpointResponsesCompact     = "/v1/responses/compact"
+	EndpointResponses            = service.EndpointResponses
+	EndpointResponsesCompact     = service.EndpointResponsesCompact
 	EndpointResponsesInputTokens = "/v1/responses/input_tokens"
 	EndpointImagesGenerations    = "/v1/images/generations"
 	EndpointImagesEdits          = "/v1/images/edits"
@@ -31,16 +31,17 @@ const (
 	EndpointVideosExtensions     = "/v1/videos/extensions"
 	EndpointVideos               = "/v1/videos"
 	EndpointSeedanceTasks        = "/api/v3/contents/generations/tasks"
-	EndpointGeminiModels         = "/v1beta/models"
+	EndpointGeminiModels         = service.EndpointGeminiModels
 	EndpointGeminiCachedContents = "/v1beta/cachedContents"
 )
 
-const EndpointAntigravityGenerateContent = "/v1internal:streamGenerateContent"
+const EndpointAntigravityGenerateContent = service.EndpointAntigravityGenerateContent
 
 // gin.Context keys used by the middleware and helpers below.
 const (
 	ctxKeyInboundEndpoint        = "_gateway_inbound_endpoint"
 	ctxKeyActualUpstreamEndpoint = "_gateway_actual_upstream_endpoint"
+	ctxKeyChannelMappedModel     = "_gateway_channel_mapped_model"
 )
 
 // ──────────────────────────────────────────────────────────
@@ -202,8 +203,7 @@ func isBareOrSubpathOf(path, root string) bool {
 //     forwarding result consumed by resolveOpenAIUpstreamEndpoint.
 //   - Anthropic  → /v1/messages
 //   - Gemini     → /v1beta/models（显式缓存管理接口保留 /v1beta/cachedContents）
-//   - Antigravity → native transport fallback until a text model is selected.
-//     Its protocol is recorded separately from the client request path.
+//   - Antigravity → Gemini by default until the selected model is known.
 func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 	inbound = strings.TrimSpace(inbound)
 
@@ -242,11 +242,7 @@ func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 		return EndpointGeminiModels
 
 	case service.PlatformAntigravity:
-		if strings.HasPrefix(inbound, "/v1internal:") || inbound == EndpointMessages ||
-			inbound == EndpointResponses || inbound == EndpointChatCompletions {
-			return EndpointAntigravityGenerateContent
-		}
-		return inbound
+		return service.AntigravityRequestEndpoint(inbound)
 	}
 
 	// Unknown platform — fall back to inbound.
@@ -346,6 +342,14 @@ func GetUpstreamEndpoint(c *gin.Context, platform string) string {
 		}
 	}
 	inbound := GetInboundEndpoint(c)
+	if platform == service.PlatformAntigravity && c != nil {
+		var compositeModel string
+		if c.Request != nil {
+			compositeModel, _ = service.ResolvedUpstreamModelFromContext(c.Request.Context())
+		}
+		return service.AntigravityRequestEndpoint(inbound,
+			c.GetString(opsUpstreamModelKey), c.GetString(ctxKeyChannelMappedModel), compositeModel, c.GetString(opsModelKey))
+	}
 	rawPath := ""
 	if c != nil && c.Request != nil && c.Request.URL != nil {
 		rawPath = c.Request.URL.Path
@@ -359,30 +363,41 @@ func setActualUpstreamEndpoint(c *gin.Context, endpoint string) {
 	}
 }
 
+// A channel alias is known before scheduling and survives account retries.
+// Keep it separate from the model actually sent by an individual attempt.
+func rememberChannelRouteModel(c *gin.Context, mapping service.ChannelMappingResult) {
+	if mapping.Mapped {
+		c.Set(ctxKeyChannelMappedModel, mapping.MappedModel)
+	}
+}
+
 // Text endpoints describe the selected model's protocol. OAuth transports
 // both over v1internal, whereas relays call the public endpoints directly.
 // mappedModel is final and must not be mapped a second time.
-func antigravityTextUpstreamEndpoint(account *service.Account, mappedModel string) string {
+func antigravityTextUpstreamEndpoint(c *gin.Context, account *service.Account, mappedModel string) string {
 	if account == nil || account.Platform != service.PlatformAntigravity {
 		return ""
 	}
-	switch service.AntigravityTextProtocol(mappedModel) {
-	case service.PlatformGemini:
-		return EndpointGeminiModels
-	case service.PlatformAnthropic:
-		return EndpointMessages
+	if shouldUseAntigravityCompat(account) && service.IsAntigravityV1InternalWire(c) {
+		return EndpointAntigravityGenerateContent
+	}
+	if endpoint := service.AntigravityModelEndpoint(mappedModel); endpoint != "" {
+		return endpoint
 	}
 	if account.Type == service.AccountTypeUpstream || account.Type == service.AccountTypeAPIKey {
 		return EndpointMessages
 	}
-	return antigravityNativeUpstreamEndpoint(account)
+	if shouldUseAntigravityCompat(account) {
+		return EndpointGeminiModels
+	}
+	return ""
 }
 
 // Record the selected route before sending so failures without a response
 // are attributed to this attempt, including after account failover.
 func beginAntigravityTextRoute(c *gin.Context, account *service.Account, model string) string {
 	mapped := service.AntigravityTextModel(c.Request.Context(), account, model)
-	endpoint := antigravityTextUpstreamEndpoint(account, mapped)
+	endpoint := antigravityTextUpstreamEndpoint(c, account, mapped)
 	setActualUpstreamEndpoint(c, endpoint)
 	if mapped != "" {
 		service.SetOpsUpstreamModel(c, mapped)
@@ -398,15 +413,8 @@ func finishAntigravityTextRoute(c *gin.Context, account *service.Account, result
 	}
 	if result.UpstreamModel != c.GetString(service.OpsUpstreamModelKey) {
 		service.SetOpsUpstreamModel(c, result.UpstreamModel)
-		setActualUpstreamEndpoint(c, antigravityTextUpstreamEndpoint(account, result.UpstreamModel))
+		setActualUpstreamEndpoint(c, antigravityTextUpstreamEndpoint(c, account, result.UpstreamModel))
 	}
-}
-
-func antigravityNativeUpstreamEndpoint(account *service.Account) string {
-	if shouldUseAntigravityCompat(account) {
-		return EndpointAntigravityGenerateContent
-	}
-	return ""
 }
 
 func shouldUseAntigravityCompat(account *service.Account) bool {

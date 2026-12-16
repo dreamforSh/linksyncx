@@ -433,6 +433,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, modelName)
+	rememberChannelRouteModel(c, channelMapping)
 	reqModel := modelName // 保存映射前的原始模型名
 	if action != "countTokens" && geminiImageGenerationRejected(c, apiKey, body, urlModel, reqModel, channelMapping.MappedModel) {
 		googleError(c, http.StatusBadRequest, service.ImageGenerationPermissionMessage())
@@ -803,7 +804,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 		}
 		sessionGroupID := derefGroupID(apiKey.GroupID)
-		setActualUpstreamEndpoint(c, antigravityNativeUpstreamEndpoint(account))
+		beginAntigravityTextRoute(c, account, modelName)
 		if account.Platform == service.PlatformAntigravity &&
 			account.Type != service.AccountTypeAPIKey &&
 			account.Type != service.AccountTypeUpstream {
@@ -821,6 +822,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		} else {
 			result, err = h.geminiCompatService.ForwardNative(requestCtx, c, account, modelName, action, stream, body)
 		}
+		finishAntigravityTextRoute(c, account, result)
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
 		}

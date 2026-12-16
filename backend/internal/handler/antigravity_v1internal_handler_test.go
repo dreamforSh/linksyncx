@@ -38,10 +38,13 @@ func TestAntigravityV1InternalEndpoints(t *testing.T) {
 	require.Equal(t, EndpointAntigravityGenerateContent, DeriveUpstreamEndpoint("/v1internal:generateContent", "/v1internal:generateContent", service.PlatformAntigravity))
 
 	oauth := &service.Account{Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth}
-	require.Equal(t, EndpointAntigravityGenerateContent, antigravityNativeUpstreamEndpoint(oauth))
-	// 上游中转账号确实透传到中转站 /v1/messages，不改写。
-	require.Empty(t, antigravityNativeUpstreamEndpoint(&service.Account{Platform: service.PlatformAntigravity, Type: service.AccountTypeUpstream}))
-	require.Empty(t, antigravityNativeUpstreamEndpoint(&service.Account{Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth}))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", nil)
+	service.MarkAntigravityV1InternalWire(c)
+	require.Equal(t, EndpointAntigravityGenerateContent, beginAntigravityTextRoute(c, oauth, "gemini-4-carbon"))
+	finishAntigravityTextRoute(c, oauth, &service.ForwardResult{UpstreamModel: "gemini-4-carbon-high"})
+	require.Equal(t, EndpointAntigravityGenerateContent, GetUpstreamEndpoint(c, oauth.Platform))
+	require.Equal(t, "gemini-4-carbon-high", c.GetString(service.OpsUpstreamModelKey))
 }
 
 func TestAntigravityV1InternalHandlerUnwrapsIntoGeminiNative(t *testing.T) {
